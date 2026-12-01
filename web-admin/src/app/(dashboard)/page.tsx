@@ -305,7 +305,7 @@ export default function DashboardHomePage() {
       const haversineKmByShift = new Map<string, number>();
       const kmByHour = new Map<number, number>();
 
-      for (const [shiftId, shiftPoints] of pointsByShift.entries()) {
+      for (const [shiftId, shiftPoints] of Array.from(pointsByShift.entries())) {
         let prevCoords: LatLngPair | null = null;
         let shiftMeters = 0;
 
