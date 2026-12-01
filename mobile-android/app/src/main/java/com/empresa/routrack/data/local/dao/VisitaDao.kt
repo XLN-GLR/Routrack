@@ -32,7 +32,7 @@ interface VisitaDao {
     @Query("SELECT * FROM visitas_comerciales WHERE sincronizado = 0 ORDER BY checkInTime ASC LIMIT :limite")
     suspend fun getPendientesSincronizacion(limite: Int = 100): List<VisitaEntity>
 
-    @Query("UPDATE visitas_comerciales SET checkOutTime = :checkOutTime, checkOutLat = :checkOutLat, checkOutLng = :checkOutLng, observaciones = :observaciones, acuerdosJson = :acuerdosJson WHERE id = :id")
+    @Query("UPDATE visitas_comerciales SET checkOutTime = :checkOutTime, checkOutLat = :checkOutLat, checkOutLng = :checkOutLng, observaciones = :observaciones, acuerdosJson = :acuerdosJson, sincronizado = 0 WHERE id = :id")
     suspend fun registrarCheckOut(
         id: String,
         checkOutTime: Long,

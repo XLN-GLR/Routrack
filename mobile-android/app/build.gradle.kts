@@ -60,6 +60,11 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            it.testLogging {
+                events("started", "passed", "skipped", "failed")
+            }
+        }
     }
 }
 

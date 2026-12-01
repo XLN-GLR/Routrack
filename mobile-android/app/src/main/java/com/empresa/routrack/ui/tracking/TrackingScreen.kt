@@ -2,16 +2,19 @@ package com.empresa.routrack.ui.tracking
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -46,11 +51,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,10 +69,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.empresa.routrack.ui.settings.checkAccessibilityServiceEnabled
 import com.google.android.gms.common.api.ResolvableApiException
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
@@ -113,6 +124,18 @@ fun TrackingScreen(
                 Manifest.permission.ACCESS_COARSE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    var backgroundLocationGranted by remember {
+        mutableStateOf(hasBackgroundLocationPermission(context))
+    }
+
+    var batteryOptimizationIgnored by remember {
+        mutableStateOf(isBatteryOptimizationIgnored(context))
+    }
+
+    var isAccessibilityEnabled by remember {
+        mutableStateOf(checkAccessibilityServiceEnabled(context))
     }
 
     var isDeviceGpsEnabled by remember {
@@ -170,10 +193,44 @@ fun TrackingScreen(
 
         fineLocationGranted = fine
         anyLocationGranted = fine || coarse
+        backgroundLocationGranted = hasBackgroundLocationPermission(context)
 
         if (anyLocationGranted) {
             checkAndPromptDeviceLocationSettings()
             viewModel.reanudarServicioSiActivo()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val fine = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val coarse = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                fineLocationGranted = fine
+                anyLocationGranted = fine || coarse
+                backgroundLocationGranted = hasBackgroundLocationPermission(context)
+                batteryOptimizationIgnored = isBatteryOptimizationIgnored(context)
+                isAccessibilityEnabled = checkAccessibilityServiceEnabled(context)
+
+                val lm = context.getSystemService(LocationManager::class.java)
+                isDeviceGpsEnabled = try {
+                    lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                        lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+                } catch (_: Throwable) {
+                    true
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -298,6 +355,35 @@ fun TrackingScreen(
                             ) {
                                 Text("Ajustes")
                             }
+                        }
+                    }
+                }
+            }
+
+            // Alerta de ubicación en segundo plano para Android 10+ (API 29+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && anyLocationGranted && !backgroundLocationGranted) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Habilitar ubicación en segundo plano",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1E3A8A)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Para no perder el registro de ruta cuando guardes el teléfono o cambies de aplicación, entra en Permisos → Ubicación y selecciona \"Permitir todo el tiempo\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF1E40AF)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { openAppPermissionSettings(context) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                        ) {
+                            Text("Permitir todo el tiempo en Ajustes")
                         }
                     }
                 }
@@ -577,6 +663,106 @@ fun TrackingScreen(
                 }
             }
 
+            // Indicador visible del estado del Servicio de Accesibilidad (WhatsApp / mensajería)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = onNavigateToAccessibility != null) {
+                        onNavigateToAccessibility?.invoke()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (isAccessibilityEnabled) Icons.Default.CheckCircle else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (isAccessibilityEnabled) Color(0xFF16A34A) else Color(0xFFD97706),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Mensajería comercial (WhatsApp)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (isAccessibilityEnabled) {
+                                    "Respaldo automático operativo durante tu jornada."
+                                } else {
+                                    "Toca para habilitar el servicio en los ajustes del equipo."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isAccessibilityEnabled) Color(0xFFECFDF5) else Color(0xFFFEF3C7)
+                    ) {
+                        Text(
+                            text = if (isAccessibilityEnabled) "Activo" else "Requiere activación",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isAccessibilityEnabled) Color(0xFF15803D) else Color(0xFFB45309)
+                        )
+                    }
+                }
+            }
+
+            // Tarjeta discreta de optimización de batería si la app aún no está excluida
+            if (!batteryOptimizationIgnored) {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ahorro de batería activo",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Excluye la aplicación del ahorro de energía para evitar cortes de señal en ruta.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(onClick = { openBatteryOptimizationSettings(context) }) {
+                            Text("Excluir")
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.weight(1f, fill = false))
 
             // 3. Botón de Acción Principal (Iniciar / Finalizar Jornada)
@@ -710,6 +896,56 @@ fun TrackingScreen(
                     }
                 }
             )
+        }
+    }
+}
+
+private fun hasBackgroundLocationPermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+}
+
+private fun isBatteryOptimizationIgnored(context: Context): Boolean {
+    return try {
+        val powerManager = context.getSystemService(PowerManager::class.java)
+        powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    } catch (_: Throwable) {
+        true
+    }
+}
+
+private fun openAppPermissionSettings(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Throwable) {
+    }
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Throwable) {
+        try {
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+        } catch (_: Throwable) {
+            openAppPermissionSettings(context)
         }
     }
 }

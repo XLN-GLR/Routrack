@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
                         RoutrackHomeScaffold(
                             profile = activeProfile!!,
                             onLogout = {
+                                loginViewModel.resetSessionState()
                                 activeProfile = null
                             }
                         )
@@ -282,7 +283,15 @@ fun RoutrackHomeScaffold(
                     shiftRepository = shiftRepo,
                     locationProvider = locationProvider,
                     currentShiftIdProvider = { trackingViewModel.uiState.value.activeJornada?.id },
-                    currentSellerIdProvider = { profile.id }
+                    currentSellerIdProvider = { profile.id },
+                    initialClients = emptyList(),
+                    onSyncRequested = {
+                        try {
+                            com.routrack.mobile.workers.SyncScheduler.enqueueImmediateSync(appContext)
+                            trackingViewModel.sincronizarAhora()
+                        } catch (_: Throwable) {
+                        }
+                    }
                 )
             } else null
         } catch (t: Throwable) {

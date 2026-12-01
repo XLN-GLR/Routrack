@@ -103,4 +103,13 @@ class LoginViewModel @JvmOverloads constructor(
             _uiState.value = LoginUiState.Idle
         }
     }
+
+    /**
+     * Restablece el estado de sesión y limpia la contraseña al cerrar sesión
+     * para evitar que LoginScreen reingrese automáticamente al mismo usuario.
+     */
+    fun resetSessionState() {
+        _uiState.value = LoginUiState.Idle
+        _password.value = ""
+    }
 }

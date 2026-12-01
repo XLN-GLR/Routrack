@@ -24,8 +24,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -128,6 +130,7 @@ sealed interface VisitUiState {
         val searchQuery: String = "",
         val filterOnlyPending: Boolean = false,
         val isLocating: Boolean = false,
+        val isLoadingClients: Boolean = false,
         val userLocation: LocationResult? = null,
         val errorMessage: String? = null
     ) : VisitUiState
@@ -191,71 +194,29 @@ class VisitViewModel(
     private val locationProvider: HighAccuracyLocationProvider,
     private val currentShiftIdProvider: () -> String? = { null },
     private val currentSellerIdProvider: () -> String? = { null },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val initialClients: List<AssignedClient> = emptyList(),
+    private val remoteClientsLoader: (suspend () -> List<AssignedClient>)? = null,
+    private val onSyncRequested: (() -> Unit)? = null
 ) : ViewModel() {
 
-    // Cartera de clientes base para la fuerza de venta (Quito, Ecuador)
-    private val defaultAssignedClients = listOf(
-        AssignedClient(
-            id = "c1000000-0000-0000-0000-000000000001",
-            nombre = "Corporación Favorita C.A.",
-            nombreComercial = "Supermaxi El Jardín",
-            identificacionFiscal = "1790016919001",
-            direccion = "Av. Amazonas N24-196 y Av. República, Quito",
-            telefono = "02-2980-000",
-            latitud = -0.190123,
-            longitud = -78.487654,
-            radioToleranciaMetros = 60
-        ),
-        AssignedClient(
-            id = "c1000000-0000-0000-0000-000000000002",
-            nombre = "Tiendas Industriales Asociadas TIA S.A.",
-            nombreComercial = "Tía La Mariscal",
-            identificacionFiscal = "0990011234001",
-            direccion = "Calle Juan León Mera N22-34 y Mariscal Foch, Quito",
-            telefono = "02-2554-123",
-            latitud = -0.203456,
-            longitud = -78.491234,
-            radioToleranciaMetros = 40
-        ),
-        AssignedClient(
-            id = "c1000000-0000-0000-0000-000000000003",
-            nombre = "Comercial de Ferreterías Kywi S.A.",
-            nombreComercial = "Kywi El Inca",
-            identificacionFiscal = "1790034567001",
-            direccion = "Av. El Inca E4-120 y Av. 6 de Diciembre, Quito",
-            telefono = "02-2245-890",
-            latitud = -0.165432,
-            longitud = -78.472109,
-            radioToleranciaMetros = 75
-        ),
-        AssignedClient(
-            id = "c1000000-0000-0000-0000-000000000005",
-            nombre = "Farmacias y Droguerías Fybeca S.A.",
-            nombreComercial = "Fybeca San Rafael",
-            identificacionFiscal = "1790056789001",
-            direccion = "Av. General Rumiñahui e Isla Genovesa, Valle de los Chillos",
-            telefono = "02-2865-432",
-            latitud = -0.298765,
-            longitud = -78.456789,
-            radioToleranciaMetros = 50
-        )
-    )
-
-    private var loadedClients: List<AssignedClient> = defaultAssignedClients
+    private var loadedClients: List<AssignedClient> = initialClients
     private var timerJob: Job? = null
 
     private val _uiState = MutableStateFlow<VisitUiState>(
-        VisitUiState.ClientList(clients = defaultAssignedClients)
+        VisitUiState.ClientList(
+            clients = initialClients,
+            isLoadingClients = initialClients.isEmpty()
+        )
     )
     val uiState: StateFlow<VisitUiState> = _uiState.asStateFlow()
 
     init {
-        refreshVisitedStatus()
+        refreshVisitedStatus(forceClientList = false)
     }
 
     fun refreshClients() {
-        refreshVisitedStatus()
+        refreshVisitedStatus(forceClientList = false)
     }
 
     // -------------------------------------------------------------------------
@@ -518,6 +479,16 @@ class VisitViewModel(
                     onSuccess = {
                         timerJob?.cancel()
                         timerJob = null
+                        try {
+                            if (onSyncRequested != null) {
+                                onSyncRequested.invoke()
+                            } else {
+                                com.empresa.routrack.data.repository.RepositoryProvider.getAppContext()?.let { ctx ->
+                                    com.routrack.mobile.workers.SyncScheduler.enqueueImmediateSync(ctx)
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        }
                         _uiState.value = VisitUiState.Completed(
                             visitId = current.visitId,
                             clientName = current.client.nombre,
@@ -547,11 +518,13 @@ class VisitViewModel(
      * Cancela la visita en progreso descartando los cambios locales si el usuario lo requiere.
      */
     fun cancelActiveVisit() {
-        refreshVisitedStatus()
+        stopElapsedTimer()
+        refreshVisitedStatus(forceClientList = true)
     }
 
     fun dismissCompleted() {
-        refreshVisitedStatus()
+        stopElapsedTimer()
+        refreshVisitedStatus(forceClientList = true)
     }
 
     // -------------------------------------------------------------------------
@@ -631,45 +604,57 @@ class VisitViewModel(
         }
     }
 
-    private fun refreshVisitedStatus() {
-        viewModelScope.launch(ioDispatcher) {
-            // 1. Sincronizar cartera de clientes en vivo desde Supabase
-            try {
-                val supabase = SupabaseClientProvider.postgrest
-                val remoteRows = supabase.from("clientes")
-                    .select {
-                        filter {
-                            eq("activo", true)
-                        }
-                    }
-                    .decodeList<RemoteClientDto>()
+    private suspend fun fetchRemoteClientsFromSupabase(): List<AssignedClient> {
+        val supabase = SupabaseClientProvider.postgrest
+        val remoteRows = supabase.from("clientes")
+            .select {
+                filter {
+                    eq("activo", true)
+                }
+            }
+            .decodeList<RemoteClientDto>()
 
-                if (remoteRows.isNotEmpty()) {
-                    val mapped = remoteRows.mapNotNull { dto ->
-                        val (lat, lng) = parseLocation(dto.ubicacion) ?: return@mapNotNull null
-                        AssignedClient(
-                            id = dto.id,
-                            nombre = dto.nombre,
-                            nombreComercial = dto.nombreComercial,
-                            identificacionFiscal = dto.identificacionFiscal ?: "",
-                            direccion = dto.direccion,
-                            telefono = dto.telefono,
-                            latitud = lat,
-                            longitud = lng,
-                            radioToleranciaMetros = dto.radioToleranciaMetros ?: 50
-                        )
-                    }
-                    if (mapped.isNotEmpty()) {
-                        loadedClients = mapped
-                        try {
-                            android.util.Log.i("VisitViewModel", "Sincronizados exitosamente ${mapped.size} clientes en vivo desde Supabase.")
-                        } catch (_: Throwable) {
-                        }
-                    }
+        return remoteRows.mapNotNull { dto ->
+            val (lat, lng) = parseLocation(dto.ubicacion) ?: return@mapNotNull null
+            AssignedClient(
+                id = dto.id,
+                nombre = dto.nombre,
+                nombreComercial = dto.nombreComercial,
+                identificacionFiscal = dto.identificacionFiscal ?: "",
+                direccion = dto.direccion,
+                telefono = dto.telefono,
+                latitud = lat,
+                longitud = lng,
+                radioToleranciaMetros = dto.radioToleranciaMetros ?: 50
+            )
+        }
+    }
+
+    private fun refreshVisitedStatus(forceClientList: Boolean = false) {
+        _uiState.update { current ->
+            when {
+                current is VisitUiState.ClientList -> current.copy(isLoadingClients = true)
+                forceClientList -> VisitUiState.ClientList(clients = loadedClients, isLoadingClients = true)
+                else -> current
+            }
+        }
+
+        viewModelScope.launch(ioDispatcher) {
+            // 1. Sincronizar cartera de clientes en vivo desde Supabase (o proveedor inyectado en tests)
+            try {
+                val mapped = if (remoteClientsLoader != null) {
+                    remoteClientsLoader.invoke()
+                } else {
+                    fetchRemoteClientsFromSupabase()
+                }
+                loadedClients = mapped
+                try {
+                    android.util.Log.i("VisitViewModel", "Sincronizados exitosamente ${mapped.size} clientes en vivo.")
+                } catch (_: Throwable) {
                 }
             } catch (t: Throwable) {
                 try {
-                    android.util.Log.w("VisitViewModel", "Aviso: no se pudo sincronizar clientes desde Supabase, usando catálogo local", t)
+                    android.util.Log.w("VisitViewModel", "Aviso: no se pudo sincronizar clientes desde la nube, usando catálogo local", t)
                 } catch (_: Throwable) {
                 }
             }
@@ -692,10 +677,16 @@ class VisitViewModel(
             }
 
             _uiState.update { current ->
-                if (current is VisitUiState.ClientList) {
-                    current.copy(clients = updated)
-                } else {
-                    VisitUiState.ClientList(clients = updated)
+                when {
+                    current is VisitUiState.ClientList -> current.copy(
+                        clients = updated,
+                        isLoadingClients = false
+                    )
+                    forceClientList -> VisitUiState.ClientList(
+                        clients = updated,
+                        isLoadingClients = false
+                    )
+                    else -> current
                 }
             }
         }
@@ -758,28 +749,29 @@ class VisitViewModel(
             stockNotes: String?,
             totalAmount: Double
         ): String {
-            val root = JSONObject()
-            val agreementsArray = JSONArray()
-
-            agreements.forEach { agreement ->
-                val item = JSONObject()
-                item.put("id", agreement.id)
-                item.put("product_name", agreement.productName)
-                item.put("quantity", agreement.quantity)
-                item.put("agreed_unit_price", agreement.agreedUnitPrice)
-                item.put("discount_percentage", agreement.discountPercentage)
-                item.put("subtotal", agreement.subtotal)
-                agreementsArray.put(item)
+            val agreementsArray = buildJsonArray {
+                agreements.forEach { agreement ->
+                    addJsonObject {
+                        put("id", agreement.id)
+                        put("product_name", agreement.productName)
+                        put("quantity", agreement.quantity)
+                        put("agreed_unit_price", agreement.agreedUnitPrice)
+                        put("discount_percentage", agreement.discountPercentage)
+                        put("subtotal", agreement.subtotal)
+                    }
+                }
             }
 
-            root.put("agreements", agreementsArray)
-            root.put("total_amount", totalAmount)
-            root.put("total_items", agreements.size)
-            if (!promisedDate.isNullOrBlank()) {
-                root.put("promised_delivery_date", promisedDate)
-            }
-            if (!stockNotes.isNullOrBlank()) {
-                root.put("stock_notes", stockNotes)
+            val root = buildJsonObject {
+                put("agreements", agreementsArray)
+                put("total_amount", totalAmount)
+                put("total_items", agreements.size)
+                if (!promisedDate.isNullOrBlank()) {
+                    put("promised_delivery_date", promisedDate)
+                }
+                if (!stockNotes.isNullOrBlank()) {
+                    put("stock_notes", stockNotes)
+                }
             }
 
             return root.toString()

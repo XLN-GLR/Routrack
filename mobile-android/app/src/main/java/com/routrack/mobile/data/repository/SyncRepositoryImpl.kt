@@ -52,6 +52,48 @@ class SyncRepositoryImpl(
         const val MAX_DEFAULT_BATCH_SIZE = 100
         private const val SYNC_ENDPOINT_PATH = "/functions/v1/sync-jornada"
         private const val REST_PREFIX = "/rest/v1"
+        private const val EARTH_RADIUS_KM = 6371.0
+
+        fun isValidCoordinate(lat: Double, lng: Double): Boolean {
+            return lat.isFinite() && lng.isFinite() &&
+                lat in -90.0..90.0 && lng in -180.0..180.0 &&
+                !(lat == 0.0 && lng == 0.0)
+        }
+
+        fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val sinLat = kotlin.math.sin(dLat / 2.0)
+            val sinLon = kotlin.math.sin(dLon / 2.0)
+            val a = sinLat * sinLat +
+                kotlin.math.cos(Math.toRadians(lat1)) *
+                kotlin.math.cos(Math.toRadians(lat2)) *
+                sinLon * sinLon
+            val c = 2.0 * kotlin.math.atan2(
+                kotlin.math.sqrt(a),
+                kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0))
+            )
+            return EARTH_RADIUS_KM * c
+        }
+
+        /**
+         * Calcula la distancia geodésica acumulada en kilómetros (redondeada a 2 decimales)
+         * entre los puntos válidos de la jornada en Room ordenados cronológicamente.
+         */
+        fun calculateTotalDistanceKm(points: List<UbicacionGpsEntity>): Double {
+            val validPoints = points
+                .filter { isValidCoordinate(it.latitud, it.longitud) }
+                .sortedBy { it.timestampCaptura }
+            if (validPoints.size < 2) return 0.0
+
+            var totalKm = 0.0
+            for (i in 1 until validPoints.size) {
+                val prev = validPoints[i - 1]
+                val curr = validPoints[i]
+                totalKm += haversineKm(prev.latitud, prev.longitud, curr.latitud, curr.longitud)
+            }
+            return kotlin.math.round(totalKm * 100.0) / 100.0
+        }
 
         /**
          * Formatea un timestamp UNIX en milisegundos a formato ISO 8601 UTC.
@@ -183,10 +225,15 @@ class SyncRepositoryImpl(
                 // 2.1. Asegurar el cierre de cualquier jornada anterior que haya finalizado pero siga pendiente en Room
                 for (jp in jornadasPendientes) {
                     if (jp.id != shiftId && jp.estado == JornadaEntity.ESTADO_FINALIZADA) {
-                        try {
-                            updateShiftClosureViaRest(jp.id, jp, headers)
+                        val closedOk = updateShiftClosureViaRest(
+                            shiftId = jp.id,
+                            jornada = jp,
+                            organizationId = organizationId,
+                            sellerId = sellerId,
+                            headers = headers
+                        )
+                        if (closedOk) {
                             jornadaDao.marcarSincronizada(jp.id)
-                        } catch (_: Throwable) {
                         }
                     }
                 }
@@ -229,6 +276,8 @@ class SyncRepositoryImpl(
                             updateShiftClosureViaRest(
                                 shiftId = shiftId,
                                 jornada = jornadaLocal,
+                                organizationId = organizationId,
+                                sellerId = sellerId,
                                 headers = headers
                             )
                         }
@@ -307,13 +356,23 @@ class SyncRepositoryImpl(
         }
 
         val allShiftPoints = ubicacionDao.getUbicacionesPorJornada(shiftId)
-        val firstRealPoint = allShiftPoints.firstOrNull() ?: puntosPendientes.firstOrNull()
-        val lastRealPoint = allShiftPoints.lastOrNull() ?: puntosPendientes.lastOrNull()
+        val combinedPoints = (allShiftPoints + puntosPendientes)
+            .distinctBy { it.id }
+            .sortedBy { it.timestampCaptura }
+        val validPoints = combinedPoints.filter { isValidCoordinate(it.latitud, it.longitud) }
+        val firstRealPoint = validPoints.firstOrNull() ?: combinedPoints.firstOrNull()
+        val lastRealPoint = validPoints.lastOrNull() ?: combinedPoints.lastOrNull()
+        val totalDistanceKm = calculateTotalDistanceKm(combinedPoints)
 
         val initialLocationWkt = if (firstRealPoint != null) {
             "SRID=4326;POINT(${firstRealPoint.longitud} ${firstRealPoint.latitud})"
         } else {
             "SRID=4326;POINT(-78.482 -0.1785)"
+        }
+        val endLocationWkt = if (lastRealPoint != null) {
+            "SRID=4326;POINT(${lastRealPoint.longitud} ${lastRealPoint.latitud})"
+        } else {
+            initialLocationWkt
         }
 
         val fechaInicioIso = buildShiftStartIso(jornadaLocal, firstRealPoint, batchTimestamp)
@@ -329,14 +388,13 @@ class SyncRepositoryImpl(
             append("\"fecha_inicio\":\"").append(fechaInicioIso).append("\",")
             append("\"estado\":\"").append(if (jornadaLocal?.estado == JornadaEntity.ESTADO_FINALIZADA) "CLOSED" else "OPEN").append("\",")
             append("\"bateria_inicio\":").append(currentBattery).append(",")
-            append("\"ubicacion_inicio\":\"").append(initialLocationWkt).append("\"")
+            append("\"ubicacion_inicio\":\"").append(initialLocationWkt).append("\",")
+            append("\"distancia_total_km\":").append(String.format(Locale.US, "%.2f", totalDistanceKm))
             if (jornadaLocal?.estado == JornadaEntity.ESTADO_FINALIZADA) {
                 val fechaFinIso = buildShiftEndIso(jornadaLocal, lastRealPoint, batchTimestamp)
                 append(",\"fecha_fin\":\"").append(fechaFinIso).append("\"")
                 append(",\"bateria_fin\":").append(currentBattery)
-                if (lastRealPoint != null) {
-                    append(",\"ubicacion_fin\":\"SRID=4326;POINT(${lastRealPoint.longitud} ${lastRealPoint.latitud})\"")
-                }
+                append(",\"ubicacion_fin\":\"").append(endLocationWkt).append("\"")
             }
             append("}")
         }
@@ -444,11 +502,14 @@ class SyncRepositoryImpl(
                 }
                 append("]")
             }
-            httpTransport.post(
+            val visitsResp = httpTransport.post(
                 "$supabaseUrl$REST_PREFIX/actividades_comerciales?on_conflict=id",
-                ignoreDuplicatesHeaders,
+                mergeDuplicatesHeaders,
                 visitsJson
             )
+            if (!visitsResp.isSuccessful) {
+                return classifyHttpFailure(visitsResp.statusCode, "actividades_comerciales: ${visitsResp.body}")
+            }
         }
 
         // 4. Insertar eventos de bitácora en bitacora_auditoria (tolera errores menores sin bloquear GPS)
@@ -547,27 +608,58 @@ class SyncRepositoryImpl(
     private suspend fun updateShiftClosureViaRest(
         shiftId: String,
         jornada: JornadaEntity,
+        organizationId: String,
+        sellerId: String,
         headers: Map<String, String>
-    ) {
-        try {
+    ): Boolean {
+        return try {
             val points = ubicacionDao.getUbicacionesPorJornada(shiftId)
-            val lastPt = points.lastOrNull()
+            val validPoints = points.filter { isValidCoordinate(it.latitud, it.longitud) }
+            val firstPt = validPoints.firstOrNull() ?: points.firstOrNull()
+            val lastPt = validPoints.lastOrNull() ?: points.lastOrNull()
             val mergeHeaders = headers.toMutableMap().apply {
                 put("Prefer", "resolution=merge-duplicates,return=minimal")
             }
-            val fechaFinIso = buildShiftEndIso(jornada, lastPt, formatIso8601(System.currentTimeMillis()))
+            val nowIso = formatIso8601(System.currentTimeMillis())
+            val fechaInicioIso = buildShiftStartIso(jornada, firstPt, nowIso)
+            val fechaFinIso = buildShiftEndIso(jornada, lastPt, nowIso)
+            val initialLocationWkt = if (firstPt != null) {
+                "SRID=4326;POINT(${firstPt.longitud} ${firstPt.latitud})"
+            } else {
+                "SRID=4326;POINT(-78.482 -0.1785)"
+            }
+            val endLocationWkt = if (lastPt != null) {
+                "SRID=4326;POINT(${lastPt.longitud} ${lastPt.latitud})"
+            } else {
+                initialLocationWkt
+            }
+            val currentBattery = com.empresa.routrack.service.LocationForegroundService.batteryLevel.value
+            val resolvedSellerId = jornada.vendedorId.ifBlank { sellerId }
+            val totalDistanceKm = calculateTotalDistanceKm(points)
+
             val body = buildString {
                 append("{")
                 append("\"id\":\"").append(shiftId).append("\",")
+                append("\"organizacion_id\":\"").append(organizationId).append("\",")
+                append("\"vendedor_id\":\"").append(resolvedSellerId).append("\",")
+                append("\"fecha_inicio\":\"").append(fechaInicioIso).append("\",")
                 append("\"estado\":\"CLOSED\",")
-                append("\"fecha_fin\":\"").append(fechaFinIso).append("\"")
-                if (lastPt != null) {
-                    append(",\"ubicacion_fin\":\"SRID=4326;POINT(${lastPt.longitud} ${lastPt.latitud})\"")
-                }
+                append("\"ubicacion_inicio\":\"").append(initialLocationWkt).append("\",")
+                append("\"bateria_inicio\":").append(currentBattery).append(",")
+                append("\"bateria_fin\":").append(currentBattery).append(",")
+                append("\"fecha_fin\":\"").append(fechaFinIso).append("\",")
+                append("\"ubicacion_fin\":\"").append(endLocationWkt).append("\",")
+                append("\"distancia_total_km\":").append(String.format(Locale.US, "%.2f", totalDistanceKm))
                 append("}")
             }
-            httpTransport.post("$supabaseUrl$REST_PREFIX/jornadas_laborales?on_conflict=id", mergeHeaders, body)
+            val resp = httpTransport.post(
+                "$supabaseUrl$REST_PREFIX/jornadas_laborales?on_conflict=id",
+                mergeHeaders,
+                body
+            )
+            resp.isSuccessful
         } catch (_: Throwable) {
+            false
         }
     }
 

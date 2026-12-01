@@ -308,7 +308,64 @@ private fun ClientListContent(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Lista de clientes
-        if (filteredClients.isEmpty()) {
+        if (state.isLoadingClients && state.clients.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFF2563EB))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Cargando cartera de clientes...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF64748B),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else if (state.clients.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Place,
+                        contentDescription = null,
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Aún no hay clientes registrados. Créalos desde el panel web y pulsa Actualizar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF475569),
+                        textAlign = TextAlign.Center
+                    )
+                    if (onRefreshClients != null) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        OutlinedButton(
+                            onClick = onRefreshClients,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Actualizar")
+                        }
+                    }
+                }
+            }
+        } else if (filteredClients.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -12,7 +12,11 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +42,7 @@ class VisitViewModelTest {
     private lateinit var fakeVisitRepository: FakeVisitRepository
     private lateinit var fakeShiftRepository: FakeShiftRepository
     private lateinit var fakeLocationProvider: FakeLocationProvider
+    private val createdViewModels = mutableListOf<VisitViewModel>()
 
     private val testClient = AssignedClient(
         id = "client-001",
@@ -65,18 +70,27 @@ class VisitViewModelTest {
 
     @After
     fun tearDown() {
+        createdViewModels.forEach { it.stopElapsedTimer() }
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): VisitViewModel {
+    private fun createViewModel(
+        initialClients: List<AssignedClient> = listOf(testClient),
+        remoteClientsLoader: suspend () -> List<AssignedClient> = { initialClients },
+        onSyncRequested: () -> Unit = {}
+    ): VisitViewModel {
         return VisitViewModel(
             visitRepository = fakeVisitRepository,
             shiftRepository = fakeShiftRepository,
             locationProvider = fakeLocationProvider,
             currentShiftIdProvider = { "shift-test-123" },
             currentSellerIdProvider = { "seller-test-456" },
-            ioDispatcher = testDispatcher
-        )
+            ioDispatcher = testDispatcher,
+            initialClients = initialClients,
+            remoteClientsLoader = remoteClientsLoader,
+            onSyncRequested = onSyncRequested
+        ).also { createdViewModels.add(it) }
     }
 
     // -------------------------------------------------------------------------
@@ -252,11 +266,34 @@ class VisitViewModelTest {
         assertFalse("El registro de visita completada debe mantenerse en sincronizado = false (PENDING)", finalVisit.sincronizado)
 
         // Validar formato JSON estructurado
-        val json = JSONObject(finalVisit.acuerdosJson!!)
-        assertEquals(2, json.getJSONArray("agreements").length())
-        assertEquals(52.0, json.getDouble("total_amount"), 0.01)
-        assertEquals("2026-11-15", json.getString("promised_delivery_date"))
+        val json = Json.parseToJsonElement(finalVisit.acuerdosJson!!).jsonObject
+        assertEquals(2, json["agreements"]!!.jsonArray.size)
+        assertEquals(52.0, json["total_amount"]!!.jsonPrimitive.double, 0.01)
+        assertEquals("2026-11-15", json["promised_delivery_date"]!!.jsonPrimitive.content)
         vm.stopElapsedTimer()
+    }
+
+    @Test
+    fun `initialClients por defecto es vacio y performCheckOut dispara sincronizacion`() = runTest(testDispatcher) {
+        var syncTriggered = false
+        val emptyVm = createViewModel(
+            initialClients = emptyList(),
+            remoteClientsLoader = { emptyList() },
+            onSyncRequested = { syncTriggered = true }
+        )
+        testDispatcher.scheduler.runCurrent()
+
+        val listState = emptyVm.uiState.value as VisitUiState.ClientList
+        assertTrue("Sin clientes remotos, la lista debe permanecer vacía sin locales demo", listState.clients.isEmpty())
+        assertFalse(listState.isLoadingClients)
+
+        emptyVm.performCheckIn(testClient)
+        testDispatcher.scheduler.runCurrent()
+        emptyVm.performCheckOut()
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue("performCheckOut debe disparar el callback de sincronización inmediata", syncTriggered)
+        emptyVm.stopElapsedTimer()
     }
 }
 

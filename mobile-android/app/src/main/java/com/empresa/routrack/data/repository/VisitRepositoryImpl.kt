@@ -135,7 +135,8 @@ class VisitRepositoryImpl(
                 checkOutLat = lat,
                 checkOutLng = lng,
                 observaciones = observations ?: visita.observaciones,
-                acuerdosJson = agreementsJson
+                acuerdosJson = agreementsJson,
+                sincronizado = false
             )
 
             // Encadenar en auditoría
