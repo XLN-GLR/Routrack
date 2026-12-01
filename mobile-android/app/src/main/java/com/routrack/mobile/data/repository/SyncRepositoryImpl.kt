@@ -496,6 +496,8 @@ class SyncRepositoryImpl(
                     }
                     if (v.acuerdosJson != null) {
                         append("\"precios_pactados_compromisos\":").append(v.acuerdosJson).append(",")
+                    } else {
+                        append("\"precios_pactados_compromisos\":null,")
                     }
                     append("\"hmac_hash\":\"").append(visitHash).append("\"")
                     append("}")

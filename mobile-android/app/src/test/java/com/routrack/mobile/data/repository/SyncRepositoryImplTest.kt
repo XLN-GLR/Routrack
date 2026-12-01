@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -280,5 +282,97 @@ class SyncRepositoryImplTest {
         assertEquals("resolution=merge-duplicates,return=minimal", visitReq.headers["Prefer"])
         assertTrue(visitReq.body.contains("Entrega confirmada"))
         assertTrue(visitReq.body.contains("\"total_amount\":45.0"))
+    }
+
+    @Test
+    fun `syncViaPostgrestRls envia mismas claves en lotes mixtos de visitas con y sin acuerdosJson`() = runBlocking {
+        val ubicacionDao = InMemoryUbicacionDao()
+        val visitaDao = InMemoryVisitaDao()
+        val auditoriaDao = InMemoryAuditoriaDao()
+        val jornadaDao = InMemoryJornadaDao()
+
+        val shiftId = "shift-mixed-visits-1"
+        jornadaDao.insert(
+            JornadaEntity(
+                id = shiftId,
+                vendedorId = "seller-001",
+                fecha = "2026-12-01",
+                horaInicio = "08:00:00",
+                horaFin = null,
+                estado = JornadaEntity.ESTADO_EN_CURSO,
+                sincronizado = false
+            )
+        )
+        visitaDao.insert(
+            VisitaEntity(
+                id = "vis-checkin-only",
+                jornadaId = shiftId,
+                clienteId = "cli-1",
+                vendedorId = "seller-001",
+                checkInTime = 1500L,
+                checkOutTime = null,
+                checkInLat = -0.185,
+                checkInLng = -78.467,
+                checkOutLat = null,
+                checkOutLng = null,
+                distanciaClienteMetros = 8f,
+                estado = VisitaEntity.ESTADO_VERIFICADA,
+                observaciones = null,
+                acuerdosJson = null,
+                sincronizado = false
+            )
+        )
+        visitaDao.insert(
+            VisitaEntity(
+                id = "vis-checkout-complete",
+                jornadaId = shiftId,
+                clienteId = "cli-2",
+                vendedorId = "seller-001",
+                checkInTime = 2000L,
+                checkOutTime = 2600L,
+                checkInLat = -0.186,
+                checkInLng = -78.468,
+                checkOutLat = -0.186,
+                checkOutLng = -78.468,
+                distanciaClienteMetros = 10f,
+                estado = VisitaEntity.ESTADO_VERIFICADA,
+                observaciones = "Pedido registrado",
+                acuerdosJson = """{"total_amount":120.5}""",
+                sincronizado = false
+            )
+        )
+
+        val transport = FakeHttpTransport { url, _, _ ->
+            if (url.contains("/functions/v1/sync-jornada")) {
+                HttpResponse(404, "NOT_FOUND")
+            } else {
+                HttpResponse(201, "")
+            }
+        }
+
+        val repo = SyncRepositoryImpl(
+            ubicacionDao = ubicacionDao,
+            visitaDao = visitaDao,
+            auditoriaDao = auditoriaDao,
+            jornadaDao = jornadaDao,
+            authRepository = FakeAuthRepository(),
+            secretKeyProvider = { "TEST_SECRET_KEY".toByteArray() },
+            httpTransport = transport,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        val result = repo.syncPendingBatch(100)
+        assertTrue(result.isSuccess)
+
+        val visitReq = transport.requests.first { it.url.contains("/rest/v1/actividades_comerciales") }
+        val visitArray = Json.parseToJsonElement(visitReq.body).jsonArray
+        assertEquals(2, visitArray.size)
+
+        val firstKeys = visitArray[0].jsonObject.keys
+        val secondKeys = visitArray[1].jsonObject.keys
+        assertEquals(secondKeys, firstKeys)
+        assertTrue(firstKeys.contains("precios_pactados_compromisos"))
+        assertEquals(JsonNull, visitArray[0].jsonObject["precios_pactados_compromisos"])
+        assertEquals(120.5, visitArray[1].jsonObject["precios_pactados_compromisos"]!!.jsonObject["total_amount"]!!.jsonPrimitive.double, 0.01)
     }
 }
