@@ -14,10 +14,10 @@ import {
   ArrowRight,
   Calendar,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
+import { parsePostgisPoint, haversineDistance, LatLngPair } from "@/lib/geo/spatial";
 import {
   DashboardKpis,
   SellerPerformanceMetric,
@@ -30,70 +30,114 @@ import {
   PerformanceChartSkeleton,
 } from "@/components/dashboard/PerformanceChart";
 
-// Dataset representativo de vendedores en Quito para demostración y contingencia
-const DEMO_SELLERS: SellerPerformanceMetric[] = [
-  {
-    vendedorId: "s1000000-0000-0000-0000-000000000001",
-    nombre: "Carlos Mendoza",
-    kilometros: 34.8,
-    visitasVerificadas: 7,
-    visitasFueraRango: 1,
-    totalVisitas: 8,
-    tasaEfectividad: 87.5,
-    montoAcordado: 1420.5,
-    estadoTurno: "EN_RUTA",
-  },
-  {
-    vendedorId: "s1000000-0000-0000-0000-000000000002",
-    nombre: "Ana Morales",
-    kilometros: 28.4,
-    visitasVerificadas: 9,
-    visitasFueraRango: 0,
-    totalVisitas: 9,
-    tasaEfectividad: 100.0,
-    montoAcordado: 1980.0,
-    estadoTurno: "DETENIDO",
-  },
-  {
-    vendedorId: "s1000000-0000-0000-0000-000000000003",
-    nombre: "David Paredes",
-    kilometros: 42.1,
-    visitasVerificadas: 6,
-    visitasFueraRango: 1,
-    totalVisitas: 7,
-    tasaEfectividad: 85.7,
-    montoAcordado: 1150.0,
-    estadoTurno: "EN_RUTA",
-  },
-  {
-    vendedorId: "s1000000-0000-0000-0000-000000000004",
-    nombre: "Sofía Montalvo",
-    kilometros: 19.2,
-    visitasVerificadas: 4,
-    visitasFueraRango: 0,
-    totalVisitas: 4,
-    tasaEfectividad: 100.0,
-    montoAcordado: 630.0,
-    estadoTurno: "FINALIZADO",
-  },
-];
+interface JornadaDashboardRow {
+  id: string;
+  vendedor_id: string;
+  estado: string;
+  distancia_total_km: number | null;
+  fecha_inicio: string;
+}
 
-// Distribución horaria acumulada de la jornada comercial
-const DEMO_HOURLY_DATA: HourlyDistributionMetric[] = [
-  { hora: "08:00", visitas: 2, verificadas: 2, kilometros: 4.5 },
-  { hora: "09:00", visitas: 4, verificadas: 4, kilometros: 12.2 },
-  { hora: "10:00", visitas: 6, verificadas: 5, kilometros: 23.8 },
-  { hora: "11:00", visitas: 8, verificadas: 8, kilometros: 38.1 },
-  { hora: "12:00", visitas: 5, verificadas: 4, kilometros: 49.6 },
-  { hora: "13:00", visitas: 2, verificadas: 2, kilometros: 56.0 },
-  { hora: "14:00", visitas: 6, verificadas: 6, kilometros: 71.4 },
-  { hora: "15:00", visitas: 7, verificadas: 6, kilometros: 89.2 },
-  { hora: "16:00", visitas: 9, verificadas: 9, kilometros: 106.8 },
-  { hora: "17:00", visitas: 5, verificadas: 4, kilometros: 119.5 },
-  { hora: "18:00", visitas: 2, verificadas: 2, kilometros: 124.5 },
-];
+interface VisitaDashboardRow {
+  id: string;
+  jornada_id: string;
+  estado: string;
+  hora_check_in: string | null;
+  precios_pactados_compromisos: unknown;
+}
 
-const TOTAL_CLIENTES_CATALOGO = 32;
+interface UbicacionDashboardRow {
+  id: string;
+  jornada_id: string;
+  ubicacion: unknown;
+  registrado_en: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extrae el monto total acordado de `precios_pactados_compromisos`
+ * soportando distintos formatos JSON ({ totalAmount, total_amount, total, items, agreements }).
+ */
+function extractAgreementAmount(raw: unknown): number {
+  if (!raw) return 0;
+
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return 0;
+    }
+  }
+
+  if (!isRecord(parsed)) return 0;
+
+  const directTotal =
+    toFiniteNumber(parsed.totalAmount) ??
+    toFiniteNumber(parsed.total_amount) ??
+    toFiniteNumber(parsed.total);
+
+  if (directTotal !== null) {
+    return Math.max(0, Math.round(directTotal * 100) / 100);
+  }
+
+  const rawList = Array.isArray(parsed.agreements)
+    ? parsed.agreements
+    : Array.isArray(parsed.items)
+    ? parsed.items
+    : null;
+
+  if (!rawList) return 0;
+
+  let total = 0;
+  for (const entry of rawList) {
+    if (!isRecord(entry)) continue;
+
+    const itemSubtotal =
+      toFiniteNumber(entry.subtotal) ?? toFiniteNumber(entry.total);
+    if (itemSubtotal !== null) {
+      total += itemSubtotal;
+      continue;
+    }
+
+    const quantity =
+      toFiniteNumber(entry.quantity) ?? toFiniteNumber(entry.cantidad) ?? 0;
+    const unitPrice =
+      toFiniteNumber(entry.agreed_unit_price) ??
+      toFiniteNumber(entry.agreedUnitPrice) ??
+      toFiniteNumber(entry.unit_price) ??
+      toFiniteNumber(entry.unitPrice) ??
+      toFiniteNumber(entry.price) ??
+      toFiniteNumber(entry.precio) ??
+      0;
+    const discountPct =
+      toFiniteNumber(entry.discount_percentage) ??
+      toFiniteNumber(entry.discountPercentage) ??
+      toFiniteNumber(entry.discount) ??
+      0;
+
+    const factor = Math.max(0, 1 - discountPct / 100);
+    total += quantity * unitPrice * factor;
+  }
+
+  return Math.max(0, Math.round(total * 100) / 100);
+}
 
 /**
  * 2. Estado Error: Mensaje claro en español y botón explícito de reintento (docs/DESIGN.md § 5.2)
@@ -173,9 +217,9 @@ export default function DashboardHomePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sellers, setSellers] = useState<SellerPerformanceMetric[]>([]);
   const [hourlyData, setHourlyData] = useState<HourlyDistributionMetric[]>([]);
-  const [totalClientes, setTotalClientes] = useState(TOTAL_CLIENTES_CATALOGO);
+  const [totalClientes, setTotalClientes] = useState(0);
 
-  // Consulta de datos de Supabase con fallback inteligente a datos de demostración
+  // Consulta real de jornadas, visitas comerciales y telemetría GPS desde Supabase
   const loadDashboardData = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
@@ -183,75 +227,225 @@ export default function DashboardHomePage() {
     try {
       const supabase = createSupabaseClient();
 
-      // Consultar conteo de clientes de la organización
-      const { count: clientCount } = await supabase
+      // Consultar conteo de clientes activos de la organización
+      const { count: clientCount, error: clientCountError } = await supabase
         .from("clientes")
-        .select("*", { count: "exact", head: true });
+        .select("*", { count: "exact", head: true })
+        .eq("activo", true);
 
-      if (typeof clientCount === "number" && clientCount > 0) {
-        setTotalClientes(clientCount);
+      if (clientCountError) {
+        throw new Error(clientCountError.message);
       }
 
-      // Consultar jornadas y actividades comerciales del día
-      const { data: jornadas, error: jornadasError } = await supabase
+      setTotalClientes(typeof clientCount === "number" ? clientCount : 0);
+
+      // Consultar jornadas laborales del día seleccionado
+      const { data: jornadasRaw, error: jornadasError } = await supabase
         .from("jornadas_laborales")
-        .select("id, vendedor_id, estado, kilometros_totales, fecha_inicio")
+        .select("id, vendedor_id, estado, distancia_total_km, fecha_inicio")
         .gte("fecha_inicio", `${selectedDate}T00:00:00`)
-        .lte("fecha_inicio", `${selectedDate}T23:59:59`);
+        .lte("fecha_inicio", `${selectedDate}T23:59:59.999`);
 
       if (jornadasError) {
+        throw new Error(jornadasError.message);
+      }
+
+      const jornadas = (jornadasRaw ?? []) as JornadaDashboardRow[];
+      if (jornadas.length === 0) {
         setSellers([]);
         setHourlyData([]);
-      } else if (jornadas && jornadas.length > 0) {
-        // Consultar perfiles para nombres reales
-        const vendedorIds = Array.from(new Set(jornadas.map((j) => j.vendedor_id)));
-        const { data: perfiles } = await supabase
+        return;
+      }
+
+      const vendedorIds = Array.from(new Set(jornadas.map((j) => j.vendedor_id)));
+      const jornadaIds = jornadas.map((j) => j.id);
+
+      const [perfilesRes, visitasRes, puntosRes] = await Promise.all([
+        supabase
           .from("perfiles")
           .select("id, nombre_completo")
-          .in("id", vendedorIds);
-
-        const nombreMap = new Map((perfiles || []).map((p) => [p.id, p.nombre_completo]));
-
-        // Consultar actividades asociadas a estas jornadas
-        const jornadaIds = jornadas.map((j) => j.id);
-        const { data: visitas } = await supabase
+          .in("id", vendedorIds),
+        supabase
           .from("actividades_comerciales")
-          .select("id, jornada_id, estado, precios_pactados_compromisos")
-          .in("jornada_id", jornadaIds);
+          .select("id, jornada_id, estado, hora_check_in, precios_pactados_compromisos")
+          .in("jornada_id", jornadaIds),
+        supabase
+          .from("ubicaciones_gps")
+          .select("id, jornada_id, ubicacion, registrado_en")
+          .in("jornada_id", jornadaIds)
+          .order("registrado_en", { ascending: true })
+          .range(0, 4999),
+      ]);
 
-        // Mapear métricas por vendedor
-        const mappedSellers: SellerPerformanceMetric[] = jornadas.map((j) => {
-          const sellerVisits = (visitas || []).filter((v) => v.jornada_id === j.id);
-          const verif = sellerVisits.filter((v) => v.estado === "VERIFIED").length;
-          const outRange = sellerVisits.filter((v) => v.estado === "OUT_OF_RANGE").length;
-          const totalV = verif + outRange;
+      if (visitasRes.error) {
+        throw new Error(visitasRes.error.message);
+      }
+      if (puntosRes.error) {
+        throw new Error(puntosRes.error.message);
+      }
 
-          return {
+      const nombreMap = new Map(
+        (perfilesRes.data ?? []).map((p: { id: string; nombre_completo: string }) => [
+          p.id,
+          p.nombre_completo,
+        ])
+      );
+
+      const visitas = (visitasRes.data ?? []) as VisitaDashboardRow[];
+      const puntos = (puntosRes.data ?? []) as UbicacionDashboardRow[];
+
+      // Calcular distancia real con Haversine y curva horaria de kilómetros por tramo
+      const pointsByShift = new Map<string, UbicacionDashboardRow[]>();
+      for (const pt of puntos) {
+        const list = pointsByShift.get(pt.jornada_id) ?? [];
+        list.push(pt);
+        pointsByShift.set(pt.jornada_id, list);
+      }
+
+      const haversineKmByShift = new Map<string, number>();
+      const kmByHour = new Map<number, number>();
+
+      for (const [shiftId, shiftPoints] of pointsByShift.entries()) {
+        let prevCoords: LatLngPair | null = null;
+        let shiftMeters = 0;
+
+        for (const pt of shiftPoints) {
+          const coords = parsePostgisPoint(pt.ubicacion);
+          if (!coords) continue;
+
+          if (prevCoords) {
+            const segmentMeters = haversineDistance(prevCoords, coords);
+            shiftMeters += segmentMeters;
+
+            const pointDate = new Date(pt.registrado_en);
+            if (!Number.isNaN(pointDate.getTime())) {
+              const hour = pointDate.getHours();
+              kmByHour.set(hour, (kmByHour.get(hour) ?? 0) + segmentMeters / 1000);
+            }
+          }
+          prevCoords = coords;
+        }
+
+        haversineKmByShift.set(shiftId, Math.round((shiftMeters / 1000) * 100) / 100);
+      }
+
+      // Agrupar visitas por jornada y por hora para la curva horaria
+      const visitsByShift = new Map<string, VisitaDashboardRow[]>();
+      const visitasByHour = new Map<number, number>();
+      const verificadasByHour = new Map<number, number>();
+
+      for (const v of visitas) {
+        const list = visitsByShift.get(v.jornada_id) ?? [];
+        list.push(v);
+        visitsByShift.set(v.jornada_id, list);
+
+        if (v.hora_check_in) {
+          const visitDate = new Date(v.hora_check_in);
+          if (!Number.isNaN(visitDate.getTime())) {
+            const hour = visitDate.getHours();
+            visitasByHour.set(hour, (visitasByHour.get(hour) ?? 0) + 1);
+            if (v.estado === "VERIFIED") {
+              verificadasByHour.set(hour, (verificadasByHour.get(hour) ?? 0) + 1);
+            }
+          }
+        }
+      }
+
+      // Consolidar métricas por vendedor (soporta múltiples turnos en el mismo día)
+      const sellerMap = new Map<
+        string,
+        {
+          vendedorId: string;
+          nombre: string;
+          kilometros: number;
+          visitasVerificadas: number;
+          visitasFueraRango: number;
+          montoAcordado: number;
+          hasActiveShift: boolean;
+        }
+      >();
+
+      for (const j of jornadas) {
+        const storedKm =
+          typeof j.distancia_total_km === "number" && Number.isFinite(j.distancia_total_km)
+            ? j.distancia_total_km
+            : 0;
+        const calculatedKm = haversineKmByShift.get(j.id) ?? 0;
+        const shiftKm = storedKm > 0 ? storedKm : calculatedKm;
+
+        const shiftVisits = visitsByShift.get(j.id) ?? [];
+        const verif = shiftVisits.filter((v) => v.estado === "VERIFIED").length;
+        const outRange = shiftVisits.filter((v) => v.estado === "OUT_OF_RANGE").length;
+        const shiftAmount = shiftVisits.reduce(
+          (sum, v) => sum + extractAgreementAmount(v.precios_pactados_compromisos),
+          0
+        );
+
+        const existing = sellerMap.get(j.vendedor_id);
+        const isActive = j.estado === "OPEN" || j.estado === "EN_CURSO";
+
+        if (existing) {
+          existing.kilometros += shiftKm;
+          existing.visitasVerificadas += verif;
+          existing.visitasFueraRango += outRange;
+          existing.montoAcordado += shiftAmount;
+          existing.hasActiveShift = existing.hasActiveShift || isActive;
+        } else {
+          sellerMap.set(j.vendedor_id, {
             vendedorId: j.vendedor_id,
             nombre: nombreMap.get(j.vendedor_id) || `Asesor (${j.vendedor_id.slice(0, 8)})`,
-            kilometros: j.kilometros_totales || 0.0,
+            kilometros: shiftKm,
             visitasVerificadas: verif,
             visitasFueraRango: outRange,
-            totalVisitas: totalV,
-            tasaEfectividad: totalV > 0 ? (verif / totalV) * 100 : 100,
-            montoAcordado: 0.0,
-            estadoTurno: j.estado === "OPEN" ? "EN_RUTA" : "FINALIZADO",
-          };
-        });
+            montoAcordado: shiftAmount,
+            hasActiveShift: isActive,
+          });
+        }
+      }
 
-        setSellers(mappedSellers);
-        setHourlyData([]);
-      } else {
-        setSellers([]);
-        setHourlyData([]);
+      const mappedSellers: SellerPerformanceMetric[] = Array.from(sellerMap.values()).map((s) => {
+        const totalV = s.visitasVerificadas + s.visitasFueraRango;
+        return {
+          vendedorId: s.vendedorId,
+          nombre: s.nombre,
+          kilometros: Math.round(s.kilometros * 100) / 100,
+          visitasVerificadas: s.visitasVerificadas,
+          visitasFueraRango: s.visitasFueraRango,
+          totalVisitas: totalV,
+          tasaEfectividad: totalV > 0 ? (s.visitasVerificadas / totalV) * 100 : 100,
+          montoAcordado: Math.round(s.montoAcordado * 100) / 100,
+          estadoTurno: s.hasActiveShift ? "EN_RUTA" : "FINALIZADO",
+        };
+      });
+
+      // Construir curva horaria real (mínimo 08:00 a 18:00, ampliable si hay actividad fuera de horario)
+      const observedHours = [
+        ...Array.from(kmByHour.keys()),
+        ...Array.from(visitasByHour.keys()),
+      ];
+      const minHour = observedHours.length > 0 ? Math.min(8, ...observedHours) : 8;
+      const maxHour = observedHours.length > 0 ? Math.max(18, ...observedHours) : 18;
+
+      const builtHourlyData: HourlyDistributionMetric[] = [];
+      for (let hour = minHour; hour <= maxHour; hour++) {
+        builtHourlyData.push({
+          hora: `${String(hour).padStart(2, "0")}:00`,
+          visitas: visitasByHour.get(hour) ?? 0,
+          verificadas: verificadasByHour.get(hour) ?? 0,
+          kilometros: Math.round((kmByHour.get(hour) ?? 0) * 100) / 100,
+        });
       }
+
+      setSellers(mappedSellers);
+      setHourlyData(builtHourlyData);
     } catch (err: unknown) {
-      if (err instanceof Error && err.message.includes("network")) {
-        setErrorMessage("Timeout de red al conectar con Supabase");
-      } else {
-        setSellers(DEMO_SELLERS);
-        setHourlyData(DEMO_HOURLY_DATA);
-      }
+      setSellers([]);
+      setHourlyData([]);
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "No fue posible sincronizar las métricas desde Supabase."
+      );
     } finally {
       setIsLoading(false);
     }

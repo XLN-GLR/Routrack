@@ -6,19 +6,18 @@ import {
   Radio,
   RefreshCw,
   Search,
-  Filter,
   Navigation,
-  Compass,
   AlertTriangle,
   PauseCircle,
   CheckCircle2,
   WifiOff,
   ChevronRight,
-  ChevronLeft,
-  Eye,
   Crosshair,
   SlidersHorizontal,
   Route,
+  Map as MapIcon,
+  List as ListIcon,
+  MapPin,
 } from "lucide-react";
 import MapContainerWrapper from "@/components/map/MapContainerWrapper";
 import SellerMarker from "@/components/map/SellerMarker";
@@ -30,13 +29,33 @@ import {
   SellerLiveState,
   SellerOperationalStatus,
   OPERATIONAL_STATUS_CONFIGS,
-  INITIAL_LIVE_SELLERS,
 } from "@/types/seller";
 import { createClient } from "@/lib/supabase/client";
 import { parsePostgisPoint, smoothRoutePolyline } from "@/lib/geo/spatial";
 
+interface ActiveVisitRow {
+  jornada_id: string;
+  estado: string;
+  hora_check_in: string;
+  hora_check_out: string | null;
+  clientes:
+    | { nombre?: string | null; nombre_comercial?: string | null }
+    | Array<{ nombre?: string | null; nombre_comercial?: string | null }>
+    | null;
+}
+
+function resolveVisitClientName(clientes: ActiveVisitRow["clientes"]): string | undefined {
+  if (!clientes) return undefined;
+  const item = Array.isArray(clientes) ? clientes[0] : clientes;
+  if (!item) return undefined;
+  const name = item.nombre_comercial || item.nombre;
+  return name && name.trim().length > 0 ? name : undefined;
+}
+
 export default function LiveMonitoringPage() {
   const [sellers, setSellers] = useState<SellerLiveState[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [realShiftIds, setRealShiftIds] = useState<Set<string>>(new Set());
   const [realRoutesByShift, setRealRoutesByShift] = useState<Record<string, LatLngTuple[]>>({});
   const [realStartTimeByShift, setRealStartTimeByShift] = useState<Record<string, string>>({});
@@ -44,6 +63,7 @@ export default function LiveMonitoringPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [mobileView, setMobileView] = useState<"map" | "list">("map");
   const [isAutoRefresh, setIsAutoRefresh] = useState<boolean>(true);
   const [showRoadSnappedRoutes, setShowRoadSnappedRoutes] = useState<boolean>(true);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
@@ -53,6 +73,7 @@ export default function LiveMonitoringPage() {
   // Consulta y carga de jornadas reales desde Supabase (decodificando PostGIS EWKB / WKT / GeoJSON)
   const loadLiveSellers = useCallback(async () => {
     try {
+      setLoadError(null);
       const supabase = createClient();
       const { data: jornadas, error: jornadasError } = await supabase
         .from("jornadas_laborales")
@@ -60,7 +81,13 @@ export default function LiveMonitoringPage() {
         .order("fecha_inicio", { ascending: false })
         .limit(50);
 
-      if (jornadasError || !jornadas) {
+      if (jornadasError) {
+        setLoadError(jornadasError.message || "No fue posible consultar las jornadas activas.");
+        return;
+      }
+
+      if (!jornadas) {
+        setSellers([]);
         return;
       }
 
@@ -80,32 +107,54 @@ export default function LiveMonitoringPage() {
         setRealShiftIds(new Set());
         setRealRoutesByShift({});
         setRealStartTimeByShift({});
-        setSellers((prev) => {
-          const demoIds = new Set(INITIAL_LIVE_SELLERS.map((d) => d.sellerId));
-          const demosActuales = prev.filter((s) => demoIds.has(s.sellerId));
-          return demosActuales.length > 0 ? demosActuales : INITIAL_LIVE_SELLERS;
-        });
+        setSelectedSellerId(null);
+        setSellers([]);
+        setLastRefreshedAt(new Date());
         return;
       }
 
       const vendedorIds = Array.from(new Set(jornadasFiltradas.map((j) => j.vendedor_id)));
-      const { data: perfiles } = await supabase
-        .from("perfiles")
-        .select("id, nombre_completo, email, telefono")
-        .in("id", vendedorIds);
-
       const jornadaIds = jornadasFiltradas.map((j) => j.id);
-      const { data: puntos } = await supabase
-        .from("ubicaciones_gps")
-        .select("jornada_id, vendedor_id, ubicacion, precision_metros, velocidad_ms, orientacion_grados, nivel_bateria, es_simulado, registrado_en")
-        .in("jornada_id", jornadaIds)
-        .order("registrado_en", { ascending: true });
+
+      const [perfilesRes, puntosRes, visitasActivasRes] = await Promise.all([
+        supabase
+          .from("perfiles")
+          .select("id, nombre_completo, email, telefono")
+          .in("id", vendedorIds),
+        supabase
+          .from("ubicaciones_gps")
+          .select("jornada_id, vendedor_id, ubicacion, precision_metros, velocidad_ms, orientacion_grados, nivel_bateria, es_simulado, registrado_en")
+          .in("jornada_id", jornadaIds)
+          .order("registrado_en", { ascending: true })
+          .range(0, 4999),
+        supabase
+          .from("actividades_comerciales")
+          .select("jornada_id, estado, hora_check_in, hora_check_out, clientes(nombre, nombre_comercial)")
+          .in("jornada_id", jornadaIds)
+          .is("hora_check_out", null)
+          .eq("estado", "VERIFIED")
+          .order("hora_check_in", { ascending: false }),
+      ]);
+
+      const perfiles = perfilesRes.data;
+      const puntos = puntosRes.data;
+      const visitasActivas = (visitasActivasRes.data ?? []) as ActiveVisitRow[];
+
+      const activeVisitByShift = new Map<string, string>();
+      for (const va of visitasActivas) {
+        if (!activeVisitByShift.has(va.jornada_id)) {
+          const clientName = resolveVisitClientName(va.clientes);
+          if (clientName) {
+            activeVisitByShift.set(va.jornada_id, clientName);
+          }
+        }
+      }
 
       const nextRoutes: Record<string, LatLngTuple[]> = {};
       const nextStartTimes: Record<string, string> = {};
 
       const realSellers: SellerLiveState[] = jornadasFiltradas.map((j) => {
-        const isClosed = j.estado === "CLOSED";
+        const isClosed = j.estado === "CLOSED" || j.estado === "ABORTED";
         const perfil = perfiles?.find((p) => p.id === j.vendedor_id);
         const puntosJornada = (puntos || []).filter((pt) => pt.jornada_id === j.id);
         const routeCoords: LatLngTuple[] = [];
@@ -145,12 +194,15 @@ export default function LiveMonitoringPage() {
         const isMock = ultPunto?.es_simulado ?? false;
         const lastTimeStr = isClosed && j.fecha_fin ? j.fecha_fin : (ultPunto?.registrado_en || j.fecha_inicio || new Date().toISOString());
         const minutesSinceReport = (Date.now() - new Date(lastTimeStr).getTime()) / 60000;
+        const currentClientName = !isClosed ? activeVisitByShift.get(j.id) : undefined;
 
         let status: SellerOperationalStatus = "DETENIDO";
         if (isClosed) {
           status = "SIN_CONEXION";
         } else if (isMock) {
           status = "DESVIACION";
+        } else if (currentClientName) {
+          status = "VISITA_VALIDADA";
         } else if (minutesSinceReport > 15) {
           status = "SIN_CONEXION";
         } else if (speedKmh >= 1.5) {
@@ -162,7 +214,7 @@ export default function LiveMonitoringPage() {
         return {
           sellerId: j.vendedor_id,
           sellerName: perfil?.nombre_completo || `Vendedor ${j.vendedor_id.slice(0, 8)}`,
-          email: perfil?.email || "vendedor@routrack.ec",
+          email: perfil?.email || "sin-correo@routrack.local",
           phone: perfil?.telefono || undefined,
           shiftId: j.id,
           latitude: coords[0],
@@ -174,6 +226,7 @@ export default function LiveMonitoringPage() {
           isMock,
           status,
           lastReportTime: lastTimeStr,
+          currentClientName,
           deviationReason: isClosed ? "Jornada Concluida" : undefined,
         };
       });
@@ -195,8 +248,12 @@ export default function LiveMonitoringPage() {
           duration: 1.0,
         });
       }
-    } catch (_err) {
-      // En caso de corte de red, se preserva el estado actual sin caídas
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : "Error de conexión al sincronizar telemetría."
+      );
+    } finally {
+      setIsLoading(false);
     }
   }, [mapInstance]);
 
@@ -217,6 +274,13 @@ export default function LiveMonitoringPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "jornadas_laborales" },
+        () => {
+          loadLiveSellers();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "actividades_comerciales" },
         () => {
           loadLiveSellers();
         }
@@ -245,21 +309,10 @@ export default function LiveMonitoringPage() {
     return sellers.find((s) => s.sellerId === selectedSellerId) || null;
   }, [sellers, selectedSellerId]);
 
-  // Corredor de coordenadas reales (si vienen de Supabase) o de muestra para trazado vial OSRM (TASK-034)
+  // Corredor de coordenadas reales de la jornada activa
   const selectedSellerRoutePoints = useMemo<LatLngTuple[]>(() => {
     if (!selectedSeller) return [];
-    const realRoute = realRoutesByShift[selectedSeller.shiftId];
-    if (realRoute && realRoute.length >= 1) {
-      return realRoute;
-    }
-    const baseLat = selectedSeller.latitude;
-    const baseLng = selectedSeller.longitude;
-    return [
-      [baseLat - 0.0055, baseLng - 0.0045],
-      [baseLat - 0.0035, baseLng - 0.0030],
-      [baseLat - 0.0018, baseLng - 0.0012],
-      [baseLat, baseLng],
-    ];
+    return realRoutesByShift[selectedSeller.shiftId] ?? [];
   }, [selectedSeller, realRoutesByShift]);
 
   // Filtrado reactivo de vendedores
@@ -295,6 +348,7 @@ export default function LiveMonitoringPage() {
   const handleSelectSeller = useCallback(
     (seller: SellerLiveState) => {
       setSelectedSellerId(seller.sellerId);
+      setMobileView("map");
       if (mapInstance) {
         mapInstance.flyTo([seller.latitude, seller.longitude], 16, {
           animate: true,
@@ -345,7 +399,7 @@ export default function LiveMonitoringPage() {
         </div>
 
         {/* Acciones de Cabecera */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleFitAllSellers}
@@ -516,10 +570,65 @@ export default function LiveMonitoringPage() {
         </button>
       </div>
 
+      {/* Banner de Error si falla la sincronización */}
+      {loadError && (
+        <div className="rounded-xl border-l-4 border-red-500 bg-red-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-red-900">
+                No fue posible actualizar la telemetría en vivo
+              </p>
+              <p className="text-[11px] text-red-700 mt-0.5">{loadError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors self-start sm:self-auto"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Reintentar Conexión</span>
+          </button>
+        </div>
+      )}
+
+      {/* Selector de pestañas exclusivo para móviles (< 768px según DESIGN.md § 5.4) */}
+      <div className="flex md:hidden rounded-xl border border-slate-200 bg-slate-100 p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setMobileView("map")}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+            mobileView === "map"
+              ? "bg-white text-blue-600 shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <MapIcon className="h-3.5 w-3.5" />
+          <span>Ver Mapa</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileView("list")}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+            mobileView === "list"
+              ? "bg-white text-blue-600 shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <ListIcon className="h-3.5 w-3.5" />
+          <span>Ver Lista ({filteredSellers.length})</span>
+        </button>
+      </div>
+
       {/* 3. Área de Supervisión: Mapa Cartográfico + Panel Lateral */}
-      <div className="relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-[calc(100vh-275px)] min-h-[550px] flex">
+      <div className="relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-[calc(100vh-275px)] min-h-[550px] flex flex-col md:flex-row">
         {/* Contenedor del Mapa Leaflet */}
-        <div className="flex-1 relative h-full">
+        <div
+          className={`${
+            mobileView === "map" ? "flex-1" : "hidden md:block md:flex-1"
+          } relative h-full`}
+        >
           <MapContainerWrapper
             className="w-full h-full min-h-[inherit]"
             showControls={true}
@@ -557,6 +666,32 @@ export default function LiveMonitoringPage() {
             ))}
           </MapContainerWrapper>
 
+          {/* Overlay pedagógico de Estado Vacío cuando no hay jornadas registradas */}
+          {!isLoading && sellers.length === 0 && (
+            <div className="pointer-events-none absolute inset-0 z-[400] flex items-center justify-center p-4 bg-slate-900/10 backdrop-blur-[1px]">
+              <div className="pointer-events-auto max-w-sm rounded-2xl border border-slate-200 bg-white/95 p-6 text-center shadow-xl">
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                  <MapPin className="h-7 w-7" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  No hay vendedores en ruta en este momento
+                </h3>
+                <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
+                  Los asesores comerciales que inicien turno laboral desde su app Android
+                  aparecerán georreferenciados automáticamente en este mapa.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Actualizar Mapa</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Tarjeta flotante si hay un vendedor seleccionado */}
           {selectedSeller && (
             <div className="absolute top-4 left-4 z-[400] w-80 max-w-[calc(100%-2rem)]">
@@ -568,11 +703,11 @@ export default function LiveMonitoringPage() {
             </div>
           )}
 
-          {/* Botón flotante para abrir/cerrar barra lateral en pantallas pequeñas */}
+          {/* Botón flotante para abrir/cerrar barra lateral en escritorio */}
           <button
             type="button"
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="absolute top-4 right-16 z-[400] flex h-9 w-9 items-center justify-center rounded-lg bg-white border border-slate-200 shadow-md text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            className="hidden md:flex absolute top-4 right-16 z-[400] h-9 w-9 items-center justify-center rounded-lg bg-white border border-slate-200 shadow-md text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
             title={isSidebarOpen ? "Ocultar lista de vendedores" : "Mostrar lista de vendedores"}
           >
             <SlidersHorizontal className="h-4 w-4" />
@@ -580,8 +715,15 @@ export default function LiveMonitoringPage() {
         </div>
 
         {/* Panel Lateral de Vendedores en Campo */}
-        {isSidebarOpen && (
-          <aside className="w-80 border-l border-slate-200 bg-white flex flex-col h-full shrink-0 z-10 transition-all">
+        <aside
+          className={`${
+            mobileView === "list"
+              ? "flex w-full h-full"
+              : isSidebarOpen
+              ? "hidden md:flex md:w-80 h-full"
+              : "hidden"
+          } md:border-l border-slate-200 bg-white flex-col shrink-0 z-10 transition-all`}
+        >
             {/* Cabecera del Panel */}
             <div className="p-3 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center justify-between mb-2">
@@ -608,7 +750,19 @@ export default function LiveMonitoringPage() {
 
             {/* Lista Scrollable de Vendedores */}
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-              {filteredSellers.length === 0 ? (
+              {sellers.length === 0 && !isLoading ? (
+                <div className="p-6 text-center space-y-2">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                    <MapPin className="h-6 w-6" />
+                  </div>
+                  <p className="text-xs font-semibold text-slate-700">
+                    Sin turnos activos o recientes
+                  </p>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Cuando un vendedor inicie su jornada en la app móvil, verás aquí su estado operativo y ubicación en tiempo real.
+                  </p>
+                </div>
+              ) : filteredSellers.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
                   No se encontraron vendedores con los filtros aplicados.
                 </div>
@@ -666,6 +820,11 @@ export default function LiveMonitoringPage() {
                               </>
                             )}
                           </div>
+                          {seller.status === "VISITA_VALIDADA" && seller.currentClientName && (
+                            <p className="text-[10px] font-medium text-emerald-700 truncate mt-0.5">
+                              En visita: {seller.currentClientName}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -688,8 +847,7 @@ export default function LiveMonitoringPage() {
               <span>Rastreo activo PostGIS</span>
               <span className="font-semibold text-blue-600">ROUTRACK v1.0</span>
             </div>
-          </aside>
-        )}
+        </aside>
       </div>
     </div>
   );

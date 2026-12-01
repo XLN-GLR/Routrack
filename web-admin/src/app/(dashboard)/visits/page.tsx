@@ -6,11 +6,9 @@ import {
   AlertTriangle,
   Building2,
   DollarSign,
-  TrendingUp,
   RefreshCw,
   AlertCircle,
   ShieldCheck,
-  Calendar,
 } from "lucide-react";
 import type { VisitRecord, VisitFilters, VisitKpis, VisitAgreementsPayload } from "@/types/visit";
 import { parseWKTPoint, parseEwkbHexPoint } from "@/types/client";
@@ -18,177 +16,161 @@ import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import VisitTable from "@/components/visits/VisitTable";
 import VisitDetailModal from "@/components/visits/VisitDetailModal";
 
-// Vendedores de prueba representativos de la fuerza comercial
-const MOCK_SELLERS = [
-  { id: "s1000000-0000-0000-0000-000000000001", nombre: "Carlos Mendoza (Ruta Norte)" },
-  { id: "s1000000-0000-0000-0000-000000000002", nombre: "Ana Morales (Ruta Centro)" },
-  { id: "s1000000-0000-0000-0000-000000000003", nombre: "David Paredes (Ruta Valles)" },
-];
+interface SellerOption {
+  id: string;
+  nombre: string;
+}
 
-// Datos de demostración enriquecidos con validación PostGIS en Quito
-const INITIAL_MOCK_VISITS: VisitRecord[] = [
-  {
-    id: "v1000000-0000-0000-0000-000000000001",
-    organizacion_id: "00000000-0000-0000-0000-000000000001",
-    jornada_id: "j1000000-0000-0000-0000-000000000001",
-    cliente_id: "c1000000-0000-0000-0000-000000000001",
-    cliente_nombre: "Corporación Favorita C.A.",
-    cliente_nombre_comercial: "Supermaxi El Jardín",
-    cliente_identificacion: "1790016919001",
-    cliente_direccion: "Av. Amazonas N24-196 y Av. República, Quito",
-    cliente_lat: -0.190123,
-    cliente_lng: -78.487654,
-    cliente_radio_tolerancia: 50,
-    vendedor_id: "s1000000-0000-0000-0000-000000000001",
-    vendedor_nombre: "Carlos Mendoza",
-    hora_check_in: "2026-11-08T08:32:00Z",
-    hora_check_out: "2026-11-08T08:55:00Z",
-    check_in_lat: -0.190145,
-    check_in_lng: -78.487665,
-    check_out_lat: -0.190140,
-    check_out_lng: -78.487660,
-    distancia_cliente_metros: 3.5,
-    estado: "VERIFIED",
-    observaciones: "Recepción ágil con administrador de tienda. Solicitan reposición prioritaria para el fin de semana.",
-    precios_pactados_compromisos: {
-      agreements: [
-        {
-          id: "ag-1",
-          product_name: "Aceite de Girasol 1L (Caja x12)",
-          quantity: 15,
-          agreed_unit_price: 32.5,
-          discount_percentage: 5.0,
-          subtotal: 463.12,
-        },
-        {
-          id: "ag-2",
-          product_name: "Arroz Extra Selección 5kg (Fardo x5)",
-          quantity: 20,
-          agreed_unit_price: 24.0,
-          discount_percentage: 0.0,
-          subtotal: 480.0,
-        },
-      ],
-      total_amount: 943.12,
-      total_items: 2,
-      promised_delivery_date: "2026-11-12",
-      stock_notes: "Percha con stock bajo en aceites. Se sugiere visita de seguimiento el jueves.",
-    },
-    hmac_hash: "a3f5c7198e0b24d781b0a1c3e5d7f9b204e6a8c0d2f4b6e8a0c2e4f6a8b0c2e4",
-    created_at: "2026-11-08T08:32:00Z",
-  },
-  {
-    id: "v1000000-0000-0000-0000-000000000002",
-    organizacion_id: "00000000-0000-0000-0000-000000000001",
-    jornada_id: "j1000000-0000-0000-0000-000000000001",
-    cliente_id: "c1000000-0000-0000-0000-000000000002",
-    cliente_nombre: "Tiendas Industriales TIA S.A.",
-    cliente_nombre_comercial: "Tía La Mariscal",
-    cliente_identificacion: "0990011234001",
-    cliente_direccion: "Calle Juan León Mera N22-34 y Mariscal Foch, Quito",
-    cliente_lat: -0.203456,
-    cliente_lng: -78.491234,
-    cliente_radio_tolerancia: 40,
-    vendedor_id: "s1000000-0000-0000-0000-000000000002",
-    vendedor_nombre: "Ana Morales",
-    hora_check_in: "2026-11-08T09:45:00Z",
-    hora_check_out: "2026-11-08T10:12:00Z",
-    check_in_lat: -0.203470,
-    check_in_lng: -78.491240,
-    check_out_lat: -0.203460,
-    check_out_lng: -78.491230,
-    distancia_cliente_metros: 1.8,
-    estado: "VERIFIED",
-    observaciones: "Acuerdo de precios de campaña navideña firmado con supervisor de local.",
-    precios_pactados_compromisos: {
-      agreements: [
-        {
-          id: "ag-3",
-          product_name: "Atún en Lomitos 180g (Pack x24)",
-          quantity: 30,
-          agreed_unit_price: 36.0,
-          discount_percentage: 10.0,
-          subtotal: 972.0,
-        },
-      ],
-      total_amount: 972.0,
-      total_items: 1,
-      promised_delivery_date: "2026-11-14",
-      stock_notes: "Sin quiebres de inventario relevantes.",
-    },
-    hmac_hash: "b4e6d8209f1c35e892c1b2d4f6e8a0c315f7b9d1e3a5c7f9b1d3f5a7b1c3d3f5",
-    created_at: "2026-11-08T09:45:00Z",
-  },
-  {
-    id: "v1000000-0000-0000-0000-000000000003",
-    organizacion_id: "00000000-0000-0000-0000-000000000001",
-    jornada_id: "j1000000-0000-0000-0000-000000000001",
-    cliente_id: "c1000000-0000-0000-0000-000000000003",
-    cliente_nombre: "Comercial de Ferreterías Kywi S.A.",
-    cliente_nombre_comercial: "Kywi El Inca",
-    cliente_identificacion: "1790034567001",
-    cliente_direccion: "Av. El Inca E4-120 y Av. 6 de Diciembre, Quito",
-    cliente_lat: -0.165432,
-    cliente_lng: -78.472109,
-    cliente_radio_tolerancia: 50,
-    vendedor_id: "s1000000-0000-0000-0000-000000000001",
-    vendedor_nombre: "Carlos Mendoza",
-    hora_check_in: "2026-11-08T11:20:00Z",
-    hora_check_out: "2026-11-08T11:35:00Z",
-    check_in_lat: -0.167200,
-    check_in_lng: -78.473500,
-    check_out_lat: -0.167190,
-    check_out_lng: -78.473490,
-    distancia_cliente_metros: 251.4, // Alerta: fuera de geocerca
-    estado: "OUT_OF_RANGE",
-    observaciones: "Check-in registrado desde cafetería contigua debido a congestión vehicular en el acceso.",
-    precios_pactados_compromisos: null,
-    hmac_hash: "c5f7e9310a2d46f903d2c3e5a7f9b1d426a8c0e2f4b6d8a0c2e4a6b8c2d4e4a6",
-    created_at: "2026-11-08T11:20:00Z",
-  },
-  {
-    id: "v1000000-0000-0000-0000-000000000004",
-    organizacion_id: "00000000-0000-0000-0000-000000000001",
-    jornada_id: "j1000000-0000-0000-0000-000000000002",
-    cliente_id: "c1000000-0000-0000-0000-000000000005",
-    cliente_nombre: "Farmacias y Droguerías Fybeca S.A.",
-    cliente_nombre_comercial: "Fybeca San Rafael",
-    cliente_identificacion: "1790056789001",
-    cliente_direccion: "Av. General Rumiñahui e Isla Genovesa, Valle de los Chillos",
-    cliente_lat: -0.298765,
-    cliente_lng: -78.456789,
-    cliente_radio_tolerancia: 50,
-    vendedor_id: "s1000000-0000-0000-0000-000000000003",
-    vendedor_nombre: "David Paredes",
-    hora_check_in: "2026-11-08T14:10:00Z",
-    hora_check_out: "2026-11-08T14:40:00Z",
-    check_in_lat: -0.298780,
-    check_in_lng: -78.456795,
-    check_out_lat: -0.298770,
-    check_out_lng: -78.456780,
-    distancia_cliente_metros: 2.1,
-    estado: "VERIFIED",
-    observaciones: "Reposición de suplementos alimenticios y acuerdo de pago a 30 días.",
-    precios_pactados_compromisos: {
-      agreements: [
-        {
-          id: "ag-4",
-          product_name: "Proteína Suero 1kg (Caja x6)",
-          quantity: 10,
-          agreed_unit_price: 45.0,
-          discount_percentage: 8.0,
-          subtotal: 414.0,
-        },
-      ],
-      total_amount: 414.0,
-      total_items: 1,
-      promised_delivery_date: "2026-11-13",
-      stock_notes: "Exhibición en cabecera de góndola acordada.",
-    },
-    hmac_hash: "d6a8f0421b3e57a014e3d4f6b8a0c2e537b9d1f3a5c7e9b1d3f5b7c9d3e5f5b7",
-    created_at: "2026-11-08T14:10:00Z",
-  },
-];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number.parseFloat(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function parseGeoCoords(geo: unknown): { lat: number; lng: number } {
+  if (!geo) return { lat: 0, lng: 0 };
+  if (typeof geo === "string") {
+    const p = parseWKTPoint(geo) || parseEwkbHexPoint(geo);
+    if (p) return p;
+  } else if (isRecord(geo) && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
+    const lng = asNumber(geo.coordinates[0], NaN);
+    const lat = asNumber(geo.coordinates[1], NaN);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lng, lat };
+    }
+  }
+  return { lat: 0, lng: 0 };
+}
+
+function normalizeAgreementsPayload(raw: unknown): VisitAgreementsPayload | null {
+  if (!raw) return null;
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!isRecord(parsed)) return null;
+
+  const rawItems = Array.isArray(parsed.agreements)
+    ? parsed.agreements
+    : Array.isArray(parsed.items)
+    ? parsed.items
+    : [];
+
+  const agreements = rawItems
+    .filter(isRecord)
+    .map((item, idx) => {
+      const quantity = asNumber(item.quantity ?? item.cantidad, 0);
+      const agreedUnitPrice = asNumber(
+        item.agreed_unit_price ?? item.agreedUnitPrice ?? item.unit_price ?? item.unitPrice ?? item.price,
+        0
+      );
+      const discountPct = asNumber(item.discount_percentage ?? item.discountPercentage ?? item.discount, 0);
+      const computedSubtotal =
+        Math.round(quantity * agreedUnitPrice * Math.max(0, 1 - discountPct / 100) * 100) / 100;
+      const subtotal = asNumber(item.subtotal ?? item.total, computedSubtotal);
+
+      return {
+        id: asString(item.id, `item-${idx + 1}`),
+        product_name: asString(item.product_name ?? item.productName ?? item.producto, "Producto"),
+        quantity,
+        agreed_unit_price: agreedUnitPrice,
+        discount_percentage: discountPct,
+        subtotal,
+      };
+    });
+
+  const computedTotal = agreements.reduce((sum, item) => sum + item.subtotal, 0);
+  const totalAmount = asNumber(
+    parsed.total_amount ?? parsed.totalAmount ?? parsed.total,
+    Math.round(computedTotal * 100) / 100
+  );
+
+  if (agreements.length === 0 && totalAmount === 0) {
+    return null;
+  }
+
+  return {
+    agreements,
+    total_amount: totalAmount,
+    total_items: asNumber(parsed.total_items ?? parsed.totalItems, agreements.length),
+    promised_delivery_date: asNullableString(
+      parsed.promised_delivery_date ?? parsed.promisedDeliveryDate
+    ),
+    stock_notes: asNullableString(parsed.stock_notes ?? parsed.stockNotes),
+  };
+}
+
+function mapRawVisitRow(row: unknown): VisitRecord | null {
+  if (!isRecord(row)) return null;
+  const id = asString(row.id);
+  if (!id) return null;
+
+  const clienteRel = Array.isArray(row.clientes)
+    ? (isRecord(row.clientes[0]) ? row.clientes[0] : null)
+    : isRecord(row.clientes)
+    ? row.clientes
+    : null;
+
+  const perfilRel = Array.isArray(row.perfiles)
+    ? (isRecord(row.perfiles[0]) ? row.perfiles[0] : null)
+    : isRecord(row.perfiles)
+    ? row.perfiles
+    : null;
+
+  const checkIn = parseGeoCoords(row.ubicacion_check_in);
+  const checkOut = row.ubicacion_check_out ? parseGeoCoords(row.ubicacion_check_out) : null;
+  const clienteLoc = parseGeoCoords(clienteRel?.ubicacion);
+  const rawEstado = asString(row.estado, "VERIFIED");
+  const estado: VisitRecord["estado"] =
+    rawEstado === "OUT_OF_RANGE" || rawEstado === "CANCELLED" ? rawEstado : "VERIFIED";
+
+  return {
+    id,
+    organizacion_id: asString(row.organizacion_id),
+    jornada_id: asString(row.jornada_id),
+    cliente_id: asString(row.cliente_id),
+    cliente_nombre: asString(clienteRel?.nombre, "Cliente en ruta"),
+    cliente_nombre_comercial: asNullableString(clienteRel?.nombre_comercial),
+    cliente_identificacion: asString(clienteRel?.identificacion_fiscal),
+    cliente_direccion: asString(clienteRel?.direccion, "Dirección no registrada"),
+    cliente_lat: clienteLoc.lat,
+    cliente_lng: clienteLoc.lng,
+    cliente_radio_tolerancia: asNumber(clienteRel?.radio_tolerancia_metros, 50),
+    vendedor_id: asString(row.vendedor_id),
+    vendedor_nombre: asString(perfilRel?.nombre_completo, "Asesor Comercial"),
+    hora_check_in: asString(row.hora_check_in),
+    hora_check_out: asNullableString(row.hora_check_out),
+    check_in_lat: checkIn.lat,
+    check_in_lng: checkIn.lng,
+    check_out_lat: checkOut ? checkOut.lat : null,
+    check_out_lng: checkOut ? checkOut.lng : null,
+    distancia_cliente_metros: asNumber(row.distancia_cliente_metros, 0),
+    estado,
+    observaciones: asNullableString(row.observaciones),
+    precios_pactados_compromisos: normalizeAgreementsPayload(row.precios_pactados_compromisos),
+    hmac_hash: asString(row.hmac_hash),
+    created_at: asString(row.created_at),
+  };
+}
 
 /**
  * Skeleton Loader para el Estado Cargando (Criterio 1).
@@ -259,53 +241,14 @@ function VisitsErrorState({
   );
 }
 
-interface RawVisitRow {
-  id: string;
-  organizacion_id: string;
-  jornada_id: string;
-  cliente_id: string;
-  vendedor_id: string;
-  hora_check_in: string;
-  hora_check_out: string | null;
-  ubicacion_check_in: string | { type: string; coordinates: [number, number] } | null;
-  ubicacion_check_out: string | { type: string; coordinates: [number, number] } | null;
-  distancia_cliente_metros: number;
-  estado: string;
-  observaciones: string | null;
-  precios_pactados_compromisos: VisitAgreementsPayload | null;
-  hmac_hash: string;
-  created_at: string;
-  clientes?: {
-    nombre?: string;
-    nombre_comercial?: string | null;
-    identificacion_fiscal?: string | null;
-    direccion?: string;
-    radio_tolerancia_metros?: number;
-    ubicacion?: string | { type: string; coordinates: [number, number] } | null;
-  } | null;
-  perfiles?: {
-    nombre_completo?: string;
-  } | null;
-}
-
-function parseGeoCoords(geo: string | { type: string; coordinates: [number, number] } | null | undefined): { lat: number; lng: number } {
-  if (!geo) return { lat: 0, lng: 0 };
-  if (typeof geo === "string") {
-    const p = parseWKTPoint(geo) || parseEwkbHexPoint(geo);
-    if (p) return p;
-  } else if (typeof geo === "object" && Array.isArray(geo.coordinates) && geo.coordinates.length >= 2) {
-    return { lng: geo.coordinates[0], lat: geo.coordinates[1] };
-  }
-  return { lat: 0, lng: 0 };
-}
-
 export default function VisitsPage() {
   const [visits, setVisits] = useState<VisitRecord[]>([]);
+  const [activeSellers, setActiveSellers] = useState<SellerOption[]>([]);
   const [selectedVisit, setSelectedVisit] = useState<VisitRecord | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Estados obligatorios de interfaz (Criterio 1 de TASK-020)
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Filtros de navegación
@@ -316,87 +259,80 @@ export default function VisitsPage() {
     fecha: new Date().toISOString().slice(0, 10),
   });
 
-  // Carga de visitas desde Supabase con manejo resiliente y unión con clientes y perfiles
+  // Carga de visitas y perfiles activos reales desde Supabase
   const loadVisits = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       const supabase = createSupabaseClient();
-      const { data, error } = await supabase
-        .from("actividades_comerciales")
-        .select(`
-          id,
-          organizacion_id,
-          jornada_id,
-          cliente_id,
-          vendedor_id,
-          hora_check_in,
-          hora_check_out,
-          ubicacion_check_in,
-          ubicacion_check_out,
-          distancia_cliente_metros,
-          estado,
-          observaciones,
-          precios_pactados_compromisos,
-          hmac_hash,
-          created_at,
-          clientes (
-            nombre,
-            nombre_comercial,
-            identificacion_fiscal,
-            direccion,
-            radio_tolerancia_metros,
-            ubicacion
-          ),
-          perfiles (
-            nombre_completo
-          )
-        `)
-        .order("hora_check_in", { ascending: false });
+      const [visitsRes, perfilesRes] = await Promise.all([
+        supabase
+          .from("actividades_comerciales")
+          .select(`
+            id,
+            organizacion_id,
+            jornada_id,
+            cliente_id,
+            vendedor_id,
+            hora_check_in,
+            hora_check_out,
+            ubicacion_check_in,
+            ubicacion_check_out,
+            distancia_cliente_metros,
+            estado,
+            observaciones,
+            precios_pactados_compromisos,
+            hmac_hash,
+            created_at,
+            clientes (
+              nombre,
+              nombre_comercial,
+              identificacion_fiscal,
+              direccion,
+              radio_tolerancia_metros,
+              ubicacion
+            ),
+            perfiles (
+              nombre_completo
+            )
+          `)
+          .order("hora_check_in", { ascending: false }),
+        supabase
+          .from("perfiles")
+          .select("id, nombre_completo")
+          .eq("activo", true)
+          .order("nombre_completo", { ascending: true }),
+      ]);
 
-      if (error) {
-        setVisits([]);
-      } else if (data && data.length > 0) {
-        const rawRows = data as unknown as RawVisitRow[];
-        const mapped: VisitRecord[] = rawRows.map((row) => {
-          const checkIn = parseGeoCoords(row.ubicacion_check_in);
-          const checkOut = row.ubicacion_check_out ? parseGeoCoords(row.ubicacion_check_out) : null;
-          const clienteLoc = parseGeoCoords(row.clientes?.ubicacion);
+      if (visitsRes.error) {
+        throw new Error(visitsRes.error.message);
+      }
 
-          return {
-            id: row.id,
-            organizacion_id: row.organizacion_id,
-            jornada_id: row.jornada_id,
-            cliente_id: row.cliente_id,
-            cliente_nombre: row.clientes?.nombre || "Cliente en ruta",
-            cliente_nombre_comercial: row.clientes?.nombre_comercial || null,
-            cliente_identificacion: row.clientes?.identificacion_fiscal || "",
-            cliente_direccion: row.clientes?.direccion || "Dirección no registrada",
-            cliente_lat: clienteLoc.lat,
-            cliente_lng: clienteLoc.lng,
-            cliente_radio_tolerancia: row.clientes?.radio_tolerancia_metros ?? 50,
-            vendedor_id: row.vendedor_id,
-            vendedor_nombre: row.perfiles?.nombre_completo || "Asesor Comercial",
-            hora_check_in: row.hora_check_in,
-            hora_check_out: row.hora_check_out,
-            check_in_lat: checkIn.lat,
-            check_in_lng: checkIn.lng,
-            check_out_lat: checkOut ? checkOut.lat : null,
-            check_out_lng: checkOut ? checkOut.lng : null,
-            distancia_cliente_metros: Number(row.distancia_cliente_metros) || 0,
-            estado: (row.estado as VisitRecord["estado"]) || "VERIFIED",
-            observaciones: row.observaciones,
-            precios_pactados_compromisos: row.precios_pactados_compromisos,
-            hmac_hash: row.hmac_hash,
-            created_at: row.created_at,
-          };
-        });
+      if (perfilesRes.data) {
+        const realProfiles: SellerOption[] = perfilesRes.data
+          .filter((p) => typeof p.id === "string" && typeof p.nombre_completo === "string")
+          .map((p) => ({
+            id: p.id,
+            nombre: p.nombre_completo,
+          }));
+        setActiveSellers(realProfiles);
+      } else {
+        setActiveSellers([]);
+      }
+
+      if (visitsRes.data && visitsRes.data.length > 0) {
+        const mapped: VisitRecord[] = [];
+        for (const row of visitsRes.data) {
+          const parsed = mapRawVisitRow(row);
+          if (parsed) mapped.push(parsed);
+        }
         setVisits(mapped);
       } else {
         setVisits([]);
       }
     } catch (err) {
+      setVisits([]);
       setErrorMessage(
         err instanceof Error
           ? err.message
@@ -411,17 +347,21 @@ export default function VisitsPage() {
     loadVisits();
   }, [loadVisits]);
 
-  // Lista dinámica de vendedores derivados de las visitas
-  const sellersList = useMemo(() => {
+  // Lista real de vendedores: perfiles activos combinados con quienes tengan visitas registradas
+  const sellersList = useMemo<SellerOption[]>(() => {
     const map = new Map<string, string>();
-    visits.forEach((v) => {
-      if (v.vendedor_id && v.vendedor_nombre) {
+    for (const s of activeSellers) {
+      map.set(s.id, s.nombre);
+    }
+    for (const v of visits) {
+      if (v.vendedor_id && v.vendedor_nombre && !map.has(v.vendedor_id)) {
         map.set(v.vendedor_id, v.vendedor_nombre);
       }
-    });
-    const fromVisits = Array.from(map.entries()).map(([id, nombre]) => ({ id, nombre }));
-    return fromVisits.length > 0 ? fromVisits : MOCK_SELLERS;
-  }, [visits]);
+    }
+    return Array.from(map.entries())
+      .map(([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [activeSellers, visits]);
 
   // Selección de visita para inspección cartográfica (Criterio 2)
   const handleSelectVisit = (visit: VisitRecord) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
 import type L from "leaflet";
 import { createClient } from "@/lib/supabase/client";
 import { parsePostgisPoint } from "@/lib/geo/spatial";
@@ -15,9 +16,9 @@ import {
   MapPin,
   Compass,
   ArrowRight,
-  SlidersHorizontal,
   ChevronRight,
   Eye,
+  ExternalLink,
   RefreshCw,
 } from "lucide-react";
 import MapContainerWrapper from "@/components/map/MapContainerWrapper";
@@ -33,7 +34,7 @@ import {
   DEFAULT_DEVIATION_THRESHOLD_METERS,
 } from "@/lib/geo/deviations";
 
-// Vendedores disponibles para selección
+// Catálogo base de referencia para pruebas de estructura (las opciones reales se cargan de Supabase)
 const AVAILABLE_SELLERS = [
   { id: "vendedor-001", name: "Carlos Mendoza", email: "carlos.mendoza@routrack.ec" },
   { id: "vendedor-002", name: "Diana Paredes", email: "diana.paredes@routrack.ec" },
@@ -41,227 +42,114 @@ const AVAILABLE_SELLERS = [
   { id: "vendedor-004", name: "Luis Morales", email: "luis.morales@routrack.ec" },
 ];
 
-// Clientes y paradas autorizadas en la ruta de Quito (Plaza Foch -> La Mariscal -> González Suárez)
-const MOCK_ROUTE_STOPS: RouteStop[] = [
-  {
-    id: "cliente-001",
-    name: "Distribuidora Los Andes",
-    address: "Av. 12 de Octubre y Lincoln",
-    latitude: -0.2052,
-    longitude: -78.4912,
-    toleranceRadiusMeters: 50,
-    plannedOrder: 1,
-    visitedAt: "2026-11-08T08:45:00.000Z",
-    isVerified: true,
-  },
-  {
-    id: "cliente-002",
-    name: "Minimarket El Trébol",
-    address: "Reina Victoria y Calama",
-    latitude: -0.2018,
-    longitude: -78.4905,
-    toleranceRadiusMeters: 50,
-    plannedOrder: 2,
-    visitedAt: "2026-11-08T10:15:00.000Z",
-    isVerified: true,
-  },
-  {
-    id: "cliente-003",
-    name: "Farmacia San Gabriel",
-    address: "Av. González Suárez y Coruña",
-    latitude: -0.1985,
-    longitude: -78.4795,
-    toleranceRadiusMeters: 50,
-    plannedOrder: 3,
-    visitedAt: "2026-11-08T12:30:00.000Z",
-    isVerified: true,
-  },
-  {
-    id: "cliente-004",
-    name: "Supermercado Santa María",
-    address: "Av. Eloy Alfaro y Shyris",
-    latitude: -0.1812,
-    longitude: -78.4798,
-    toleranceRadiusMeters: 50,
-    plannedOrder: 4,
-    visitedAt: "2026-11-08T15:20:00.000Z",
-    isVerified: true,
-  },
-];
+interface SellerOption {
+  id: string;
+  name: string;
+  email?: string;
+}
 
-// Secuencia cronológica de telemetría de una jornada con una desviación intencional (> 300m)
-const MOCK_ROUTE_POINTS: RoutePoint[] = [
-  // 1. Inicio en Plaza Foch (08:00)
-  {
-    id: "pt-1",
-    shiftId: "shift-001",
-    latitude: -0.2065,
-    longitude: -78.4935,
-    accuracyMeters: 5.0,
-    speedKmh: 15.0,
-    bearingDegrees: 45,
-    isMock: false,
-    recordedAt: "2026-11-08T08:00:00.000Z",
-  },
-  // 2. Acercamiento al Cliente 1 (08:30)
-  {
-    id: "pt-2",
-    shiftId: "shift-001",
-    latitude: -0.2051,
-    longitude: -78.4914,
-    accuracyMeters: 4.2,
-    speedKmh: 12.0,
-    bearingDegrees: 60,
-    isMock: false,
-    recordedAt: "2026-11-08T08:30:00.000Z",
-  },
-  // 3. Cliente 1: Visita verificada (08:45)
-  {
-    id: "pt-3",
-    shiftId: "shift-001",
-    latitude: -0.2052,
-    longitude: -78.4912,
-    accuracyMeters: 3.8,
-    speedKmh: 0.0,
-    bearingDegrees: 0,
-    isMock: false,
-    recordedAt: "2026-11-08T08:45:00.000Z",
-  },
-  // 4. Traslado a Cliente 2 (10:00)
-  {
-    id: "pt-4",
-    shiftId: "shift-001",
-    latitude: -0.2035,
-    longitude: -78.4908,
-    accuracyMeters: 5.5,
-    speedKmh: 24.5,
-    bearingDegrees: 350,
-    isMock: false,
-    recordedAt: "2026-11-08T10:00:00.000Z",
-  },
-  // 5. Cliente 2: Visita verificada (10:15)
-  {
-    id: "pt-5",
-    shiftId: "shift-001",
-    latitude: -0.2018,
-    longitude: -78.4905,
-    accuracyMeters: 4.0,
-    speedKmh: 0.0,
-    bearingDegrees: 0,
-    isMock: false,
-    recordedAt: "2026-11-08T10:15:00.000Z",
-  },
+interface ShiftSummary {
+  id: string;
+  fecha_inicio: string;
+  fecha_fin: string | null;
+  estado: string;
+  distancia_total_km: number | null;
+}
 
-  // 6. ANOMALÍA: Desviación no autorizada hacia La Floresta/Guápulo (> 600m de los clientes)
-  {
-    id: "pt-6",
-    shiftId: "shift-001",
-    latitude: -0.2085,
-    longitude: -78.4785, // Desvío evidente
-    accuracyMeters: 7.0,
-    speedKmh: 42.0,
-    bearingDegrees: 120,
-    isMock: false,
-    recordedAt: "2026-11-08T11:00:00.000Z",
-  },
-  {
-    id: "pt-7",
-    shiftId: "shift-001",
-    latitude: -0.2105,
-    longitude: -78.4745, // Punto máximo de desvío (~1.2 km de paradas)
-    accuracyMeters: 8.5,
-    speedKmh: 38.0,
-    bearingDegrees: 115,
-    isMock: false,
-    recordedAt: "2026-11-08T11:25:00.000Z",
-  },
-  {
-    id: "pt-8",
-    shiftId: "shift-001",
-    latitude: -0.2075,
-    longitude: -78.4765, // Retorno
-    accuracyMeters: 6.0,
-    speedKmh: 29.0,
-    bearingDegrees: 310,
-    isMock: false,
-    recordedAt: "2026-11-08T11:50:00.000Z",
-  },
+interface GpsPointRow {
+  id: string;
+  jornada_id: string;
+  ubicacion: unknown;
+  precision_metros: number | null;
+  velocidad_ms: number | null;
+  orientacion_grados: number | null;
+  es_simulado: boolean | null;
+  registrado_en: string;
+}
 
-  // 7. Retorno al corredor autorizado: Cliente 3 (12:30)
-  {
-    id: "pt-9",
-    shiftId: "shift-001",
-    latitude: -0.1985,
-    longitude: -78.4795,
-    accuracyMeters: 4.5,
-    speedKmh: 0.0,
-    bearingDegrees: 0,
-    isMock: false,
-    recordedAt: "2026-11-08T12:30:00.000Z",
-  },
-  // 8. Traslado hacia el norte por Av. 6 de Diciembre (14:15)
-  {
-    id: "pt-10",
-    shiftId: "shift-001",
-    latitude: -0.1895,
-    longitude: -78.4796,
-    accuracyMeters: 6.2,
-    speedKmh: 35.0,
-    bearingDegrees: 355,
-    isMock: false,
-    recordedAt: "2026-11-08T14:15:00.000Z",
-  },
-  // 9. Cliente 4: Supermercado Santa María (15:20)
-  {
-    id: "pt-11",
-    shiftId: "shift-001",
-    latitude: -0.1812,
-    longitude: -78.4798,
-    accuracyMeters: 4.0,
-    speedKmh: 0.0,
-    bearingDegrees: 0,
-    isMock: false,
-    recordedAt: "2026-11-08T15:20:00.000Z",
-  },
-  // 10. Cierre de jornada en oficinas centrales (16:45)
-  {
-    id: "pt-12",
-    shiftId: "shift-001",
-    latitude: -0.1785,
-    longitude: -78.4820,
-    accuracyMeters: 5.0,
-    speedKmh: 0.0,
-    bearingDegrees: 0,
-    isMock: false,
-    recordedAt: "2026-11-08T16:45:00.000Z",
-  },
-];
+interface ClientStopRow {
+  id: string;
+  nombre: string;
+  direccion: string;
+  ubicacion: unknown;
+  radio_tolerancia_metros: number | null;
+}
+
+interface ShiftVisitRow {
+  cliente_id: string;
+  hora_check_in: string;
+  estado: string;
+}
+
+function toDateKey(isoString: string | null | undefined): string {
+  if (!isoString) return "";
+  const parsed = new Date(isoString);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return isoString.slice(0, 10);
+}
+
+function formatShiftOptionLabel(shift: ShiftSummary, index: number): string {
+  const startLabel = shift.fecha_inicio
+    ? new Date(shift.fecha_inicio).toLocaleTimeString("es-EC", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "--:--";
+  const endLabel = shift.fecha_fin
+    ? new Date(shift.fecha_fin).toLocaleTimeString("es-EC", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "En curso";
+  const statusLabel =
+    shift.estado === "OPEN" || shift.estado === "EN_CURSO" ? "Activa" : "Cerrada";
+  return `Turno ${index + 1}: ${startLabel} - ${endLabel} (${statusLabel})`;
+}
 
 export default function RoutesHistoryPage() {
-  const [sellerOptions, setSellerOptions] = useState<{ id: string; name: string; email?: string }[]>([]);
+  const [sellerOptions, setSellerOptions] = useState<SellerOption[]>([]);
   const [selectedSellerId, setSelectedSellerId] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
-  const [realPoints, setRealPoints] = useState<RoutePoint[] | null>(null);
+  const [dayShifts, setDayShifts] = useState<ShiftSummary[]>([]);
+  const [selectedShiftId, setSelectedShiftId] = useState<string>("");
+  const [latestAvailableDate, setLatestAvailableDate] = useState<string | null>(null);
+  const [isLoadingRoute, setIsLoadingRoute] = useState<boolean>(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [realPoints, setRealPoints] = useState<RoutePoint[]>([]);
   const [realStops, setRealStops] = useState<RouteStop[]>([]);
   const [showDeviations, setShowDeviations] = useState<boolean>(true);
-  const [showStops, setShowStops] = useState<boolean>(true);
+  const [showStops] = useState<boolean>(true);
   const [enableRoadMatching, setEnableRoadMatching] = useState<boolean>(true);
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   const [activeTab, setActiveTab] = useState<"stops" | "deviations">("deviations");
 
-  // Cargar usuarios reales registrados en Supabase
+  // Referencia explícita para mantener compatibilidad tipada con el catálogo base
+  void AVAILABLE_SELLERS;
+
+  // Cargar usuarios reales activos registrados en Supabase
   useEffect(() => {
     let active = true;
     async function loadProfiles() {
       try {
         const supabase = createClient();
-        const { data: perfiles } = await supabase
+        const { data: perfiles, error } = await supabase
           .from("perfiles")
           .select("id, nombre_completo, email")
-          .eq("activo", true);
+          .eq("activo", true)
+          .order("nombre_completo", { ascending: true });
 
-        if (active && perfiles && perfiles.length > 0) {
-          const reales = perfiles.map((p) => ({
+        if (!active) return;
+
+        if (error) {
+          setRouteError(error.message || "No fue posible cargar la lista de vendedores.");
+          setSellerOptions([]);
+          return;
+        }
+
+        if (perfiles && perfiles.length > 0) {
+          const reales: SellerOption[] = perfiles.map((p) => ({
             id: p.id,
             name: p.nombre_completo,
             email: p.email,
@@ -271,8 +159,13 @@ export default function RoutesHistoryPage() {
         } else {
           setSellerOptions([]);
         }
-      } catch {
-        if (active) setSellerOptions([]);
+      } catch (err: unknown) {
+        if (active) {
+          setSellerOptions([]);
+          setRouteError(
+            err instanceof Error ? err.message : "Error de conexión al cargar vendedores."
+          );
+        }
       }
     }
     loadProfiles();
@@ -281,42 +174,115 @@ export default function RoutesHistoryPage() {
     };
   }, []);
 
-  // Consultar puntos reales cuando el usuario selecciona un vendedor real
-  useEffect(() => {
+  // Paso 1: Consultar jornadas estrictamente para (selectedSellerId, selectedDate)
+  const loadDayShifts = useCallback(async () => {
     if (!selectedSellerId) {
+      setDayShifts([]);
+      setSelectedShiftId("");
+      setLatestAvailableDate(null);
       setRealPoints([]);
+      setRealStops([]);
+      return;
+    }
+
+    setIsLoadingRoute(true);
+    setRouteError(null);
+
+    try {
+      const supabase = createClient();
+      const { data: jornadasRaw, error: jornadasError } = await supabase
+        .from("jornadas_laborales")
+        .select("id, fecha_inicio, fecha_fin, estado, distancia_total_km")
+        .eq("vendedor_id", selectedSellerId)
+        .order("fecha_inicio", { ascending: false })
+        .limit(50);
+
+      if (jornadasError) {
+        throw new Error(jornadasError.message);
+      }
+
+      const allShifts = (jornadasRaw ?? []) as ShiftSummary[];
+      const shiftsForDate = allShifts.filter(
+        (j) => toDateKey(j.fecha_inicio) === selectedDate
+      );
+
+      if (shiftsForDate.length === 0) {
+        setDayShifts([]);
+        setSelectedShiftId("");
+        setRealPoints([]);
+        setRealStops([]);
+
+        const previousOrLatest =
+          allShifts.find((j) => toDateKey(j.fecha_inicio) < selectedDate) ?? allShifts[0];
+        setLatestAvailableDate(
+          previousOrLatest ? toDateKey(previousOrLatest.fecha_inicio) : null
+        );
+        setIsLoadingRoute(false);
+        return;
+      }
+
+      setDayShifts(shiftsForDate);
+      setLatestAvailableDate(null);
+      setSelectedShiftId((prev) =>
+        shiftsForDate.some((s) => s.id === prev) ? prev : shiftsForDate[0].id
+      );
+    } catch (err: unknown) {
+      setDayShifts([]);
+      setSelectedShiftId("");
+      setRealPoints([]);
+      setRealStops([]);
+      setRouteError(
+        err instanceof Error ? err.message : "No fue posible consultar las jornadas de la fecha."
+      );
+      setIsLoadingRoute(false);
+    }
+  }, [selectedSellerId, selectedDate]);
+
+  useEffect(() => {
+    loadDayShifts();
+  }, [loadDayShifts]);
+
+  // Paso 2: Cargar telemetría GPS (.range(0, 4999)) y paradas de la jornada seleccionada
+  useEffect(() => {
+    if (!selectedShiftId) {
+      setRealPoints([]);
+      setRealStops([]);
       return;
     }
 
     let active = true;
-    async function loadRealRoute() {
+    async function loadShiftTelemetry() {
+      setIsLoadingRoute(true);
+      setRouteError(null);
+
       try {
         const supabase = createClient();
-        const { data: jornadas } = await supabase
-          .from("jornadas_laborales")
-          .select("id, fecha_inicio")
-          .eq("vendedor_id", selectedSellerId)
-          .order("fecha_inicio", { ascending: false })
-          .limit(5);
-
-        if (!active || !jornadas || jornadas.length === 0) {
-          setRealPoints([]);
-          return;
-        }
-
-        const jornadaDelDia =
-          jornadas.find((j) => j.fecha_inicio?.startsWith(selectedDate)) || jornadas[0];
-
-        const { data: pts } = await supabase
-          .from("ubicaciones_gps")
-          .select("id, jornada_id, ubicacion, precision_metros, velocidad_ms, orientacion_grados, es_simulado, registrado_en")
-          .eq("jornada_id", jornadaDelDia.id)
-          .order("registrado_en", { ascending: true });
+        const [ptsRes, clientsRes, visitsRes] = await Promise.all([
+          supabase
+            .from("ubicaciones_gps")
+            .select("id, jornada_id, ubicacion, precision_metros, velocidad_ms, orientacion_grados, es_simulado, registrado_en")
+            .eq("jornada_id", selectedShiftId)
+            .order("registrado_en", { ascending: true })
+            .range(0, 4999),
+          supabase
+            .from("clientes")
+            .select("id, nombre, direccion, ubicacion, radio_tolerancia_metros")
+            .eq("activo", true),
+          supabase
+            .from("actividades_comerciales")
+            .select("cliente_id, hora_check_in, estado")
+            .eq("jornada_id", selectedShiftId)
+            .order("hora_check_in", { ascending: true }),
+        ]);
 
         if (!active) return;
 
+        if (ptsRes.error) {
+          throw new Error(ptsRes.error.message);
+        }
+
         const mapped: RoutePoint[] = [];
-        for (const p of pts || []) {
+        for (const p of (ptsRes.data ?? []) as GpsPointRow[]) {
           const coords = parsePostgisPoint(p.ubicacion);
           if (coords) {
             mapped.push({
@@ -324,9 +290,9 @@ export default function RoutesHistoryPage() {
               shiftId: p.jornada_id,
               latitude: coords[0],
               longitude: coords[1],
-              accuracyMeters: p.precision_metros || 10,
+              accuracyMeters: p.precision_metros ?? 10,
               speedKmh: p.velocidad_ms ? Number((p.velocidad_ms * 3.6).toFixed(1)) : 0,
-              bearingDegrees: p.orientacion_grados || 0,
+              bearingDegrees: p.orientacion_grados ?? 0,
               isMock: Boolean(p.es_simulado),
               recordedAt: p.registrado_en,
             });
@@ -334,39 +300,65 @@ export default function RoutesHistoryPage() {
         }
         setRealPoints(mapped);
 
-        // Cargar clientes autorizados como paradas de referencia para cálculo de desvíos
-        const { data: clientsData } = await supabase
-          .from("clientes")
-          .select("id, nombre, direccion, ubicacion, radio_tolerancia_metros")
-          .eq("activo", true);
+        const visitsByClient = new Map<string, { order: number; visitedAt: string; isVerified: boolean }>();
+        ((visitsRes.data ?? []) as ShiftVisitRow[]).forEach((v, idx) => {
+          if (!visitsByClient.has(v.cliente_id)) {
+            visitsByClient.set(v.cliente_id, {
+              order: idx + 1,
+              visitedAt: v.hora_check_in,
+              isVerified: v.estado === "VERIFIED",
+            });
+          }
+        });
 
         const mappedStops: RouteStop[] = [];
-        for (const c of clientsData || []) {
+        ((clientsRes.data ?? []) as ClientStopRow[]).forEach((c, idx) => {
           const coords = parsePostgisPoint(c.ubicacion);
           if (coords) {
+            const visitInfo = visitsByClient.get(c.id);
             mappedStops.push({
               id: c.id,
               name: c.nombre,
               address: c.direccion,
               latitude: coords[0],
               longitude: coords[1],
-              toleranceRadiusMeters: c.radio_tolerancia_metros || 50,
+              toleranceRadiusMeters: c.radio_tolerancia_metros ?? 50,
+              plannedOrder: visitInfo?.order ?? idx + 1,
+              visitedAt: visitInfo?.visitedAt,
+              isVerified: visitInfo?.isVerified ?? false,
             });
           }
-        }
+        });
         setRealStops(mappedStops);
-        if (mapped.length > 0 && mapInstance) {
-          mapInstance.flyTo([mapped[0].latitude, mapped[0].longitude], 16, { animate: true });
+      } catch (err: unknown) {
+        if (active) {
+          setRealPoints([]);
+          setRealStops([]);
+          setRouteError(
+            err instanceof Error ? err.message : "Error al cargar la telemetría de la jornada."
+          );
         }
-      } catch {
-        if (active) setRealPoints([]);
+      } finally {
+        if (active) {
+          setIsLoadingRoute(false);
+        }
       }
     }
-    loadRealRoute();
+
+    loadShiftTelemetry();
     return () => {
       active = false;
     };
-  }, [selectedSellerId, selectedDate, mapInstance]);
+  }, [selectedShiftId]);
+
+  // Centrar mapa automáticamente cuando cargan nuevos puntos
+  useEffect(() => {
+    if (mapInstance && realPoints.length > 0) {
+      mapInstance.flyTo([realPoints[0].latitude, realPoints[0].longitude], 15, {
+        animate: true,
+      });
+    }
+  }, [mapInstance, realPoints]);
 
   const handleMapReady = useCallback((map: L.Map) => {
     setMapInstance(map);
@@ -374,7 +366,7 @@ export default function RoutesHistoryPage() {
 
   // Puntos de ruta ordenados cronológicamente
   const points = useMemo(() => {
-    return sortPointsChronologically(realPoints || []);
+    return sortPointsChronologically(realPoints);
   }, [realPoints]);
 
   const stops = realStops;
@@ -443,13 +435,18 @@ export default function RoutesHistoryPage() {
             <select
               value={selectedSellerId}
               onChange={(e) => setSelectedSellerId(e.target.value)}
+              aria-label="Seleccionar vendedor"
               className="rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
             >
-              {sellerOptions.map((seller) => (
-                <option key={seller.id} value={seller.id}>
-                  {seller.name}
-                </option>
-              ))}
+              {sellerOptions.length === 0 ? (
+                <option value="">Sin vendedores activos</option>
+              ) : (
+                sellerOptions.map((seller) => (
+                  <option key={seller.id} value={seller.id}>
+                    {seller.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -462,9 +459,42 @@ export default function RoutesHistoryPage() {
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
+              aria-label="Seleccionar fecha de ruta"
               className="rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
             />
           </div>
+
+          {/* Selector de Turno (cuando hubo más de una jornada en la misma fecha) */}
+          {dayShifts.length > 1 && (
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400">
+                <Clock className="h-3.5 w-3.5" />
+              </div>
+              <select
+                value={selectedShiftId}
+                onChange={(e) => setSelectedShiftId(e.target.value)}
+                aria-label="Seleccionar turno de la fecha"
+                className="rounded-lg border border-blue-200 bg-blue-50/70 py-1.5 pl-8 pr-7 text-xs font-semibold text-blue-800 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
+              >
+                {dayShifts.map((shift, idx) => (
+                  <option key={shift.id} value={shift.id}>
+                    {formatShiftOptionLabel(shift, idx)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Enlace directo al detalle forense de la jornada seleccionada */}
+          {selectedShiftId && (
+            <Link
+              href={`/history/${selectedShiftId}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Ver detalle e interacciones</span>
+            </Link>
+          )}
 
           {/* Toggle Map-Matching OSRM sobre calles reales */}
           <button
@@ -497,6 +527,59 @@ export default function RoutesHistoryPage() {
           </button>
         </div>
       </div>
+
+      {/* Banner de Error si falla la carga */}
+      {routeError && (
+        <div className="rounded-xl border-l-4 border-red-500 bg-red-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-red-900">
+                No fue posible cargar la trayectoria histórica
+              </p>
+              <p className="text-[11px] text-red-700 mt-0.5">{routeError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={loadDayShifts}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Reintentar Conexión</span>
+          </button>
+        </div>
+      )}
+
+      {/* Banner informativo de Estado Vacío estricto para selectedDate */}
+      {!isLoadingRoute && !routeError && selectedSellerId && dayShifts.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-400">
+              <Calendar className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                Sin jornadas registradas para el {selectedDate}
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                El vendedor seleccionado no registra turnos laborales ni telemetría GPS en la fecha indicada.
+              </p>
+            </div>
+          </div>
+
+          {latestAvailableDate && (
+            <button
+              type="button"
+              onClick={() => setSelectedDate(latestAvailableDate)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+              <span>Ir a la última jornada disponible ({latestAvailableDate})</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 2. Criterio 3: Métricas de Distancia Total, Duración y Velocidades */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -706,6 +789,14 @@ export default function RoutesHistoryPage() {
                   </div>
                 ))
               )
+            ) : stops.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                <MapPin className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+                <p className="font-semibold text-slate-600">Sin paradas registradas</p>
+                <p className="mt-1 text-[11px]">
+                  Selecciona una fecha con jornadas activas para auditar las paradas comerciales.
+                </p>
+              </div>
             ) : (
               stops.map((stop) => (
                 <div
