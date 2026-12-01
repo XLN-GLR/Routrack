@@ -81,20 +81,28 @@ interface RawGpsRow {
   hmac_hash: string;
 }
 
-interface RawVisitRow {
-  id: string;
-  cliente_id: string;
-  hora_check_in: string;
-  hora_check_out: string | null;
-  distancia_cliente_metros: number | null;
-  estado: string;
-  observaciones: string | null;
-  precios_pactados_compromisos: unknown;
-  hmac_hash: string;
-  clientes: {
-    nombre: string;
-    direccion: string | null;
-  } | null;
+function extractClienteDetails(rawClientes: unknown): {
+  nombre: string;
+  direccion: string;
+} {
+  const obj = Array.isArray(rawClientes) ? rawClientes[0] : rawClientes;
+  if (typeof obj === "object" && obj !== null) {
+    const rec = obj as { nombre?: unknown; direccion?: unknown };
+    return {
+      nombre:
+        typeof rec.nombre === "string" && rec.nombre
+          ? rec.nombre
+          : "Cliente comercial",
+      direccion:
+        typeof rec.direccion === "string" && rec.direccion
+          ? rec.direccion
+          : "Dirección no registrada",
+    };
+  }
+  return {
+    nombre: "Cliente comercial",
+    direccion: "Dirección no registrada",
+  };
 }
 
 interface ShiftVisitItem {
@@ -358,20 +366,22 @@ export default function ShiftHistoryDetailPage() {
       setGpsPoints(mappedGps);
 
       // Mapear visitas comerciales
-      const rawVisits = (visitsRes.data || []) as unknown as RawVisitRow[];
-      const mappedVisits: ShiftVisitItem[] = rawVisits.map((v) => ({
-        id: v.id,
-        cliente_id: v.cliente_id,
-        cliente_nombre: v.clientes?.nombre || "Cliente comercial",
-        cliente_direccion: v.clientes?.direccion || "Dirección no registrada",
-        hora_check_in: v.hora_check_in,
-        hora_check_out: v.hora_check_out,
-        distancia_cliente_metros: Number(v.distancia_cliente_metros || 0),
-        estado: v.estado,
-        observaciones: v.observaciones,
-        monto_pactado_usd: extractAmountUsd(v.precios_pactados_compromisos),
-        hmac_hash: v.hmac_hash || "",
-      }));
+      const mappedVisits: ShiftVisitItem[] = (visitsRes.data || []).map((v) => {
+        const clienteInfo = extractClienteDetails(v.clientes);
+        return {
+          id: String(v.id),
+          cliente_id: String(v.cliente_id),
+          cliente_nombre: clienteInfo.nombre,
+          cliente_direccion: clienteInfo.direccion,
+          hora_check_in: String(v.hora_check_in),
+          hora_check_out: v.hora_check_out ? String(v.hora_check_out) : null,
+          distancia_cliente_metros: Number(v.distancia_cliente_metros || 0),
+          estado: String(v.estado),
+          observaciones: v.observaciones ? String(v.observaciones) : null,
+          monto_pactado_usd: extractAmountUsd(v.precios_pactados_compromisos),
+          hmac_hash: v.hmac_hash ? String(v.hmac_hash) : "",
+        };
+      });
       setVisits(mappedVisits);
 
       // Mapear interacciones de texto
