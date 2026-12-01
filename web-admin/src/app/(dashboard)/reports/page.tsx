@@ -26,75 +26,169 @@ import {
   downloadCsvFile,
 } from "@/lib/export/exportCsv";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
+import { parsePostgisPoint, haversineDistance, LatLngPair } from "@/lib/geo/spatial";
 import { TextInteractionsTable } from "@/components/audit/TextInteractionsTable";
-import {
-  TextInteractionRecord,
-  DEMO_TEXT_INTERACTIONS,
-} from "@/types/text-interactions";
+import { TextInteractionRecord } from "@/types/text-interactions";
 
-// Dataset representativo de reportes de jornadas en Quito para demostración y respaldo
-const DEMO_REPORTS: ReportShiftRow[] = [
-  {
-    fecha: "2026-11-10",
-    vendedor: "Carlos Mendoza",
-    email: "carlos.mendoza@routrack.ec",
-    hora_inicio: "08:15:20",
-    hora_fin: "17:45:10",
-    duracion_horas: "9h 29m",
-    kilometros: 34.8,
-    visitas_totales: 8,
-    visitas_verificadas: 7,
-    visitas_fuera_rango: 1,
-    efectividad_porcentaje: "87.5%",
-    monto_pactado_usd: 1420.5,
-    estado_turno: "FINALIZADO",
-  },
-  {
-    fecha: "2026-11-10",
-    vendedor: "Ana Morales",
-    email: "ana.morales@routrack.ec",
-    hora_inicio: "08:00:05",
-    hora_fin: "16:50:30",
-    duracion_horas: "8h 50m",
-    kilometros: 28.4,
-    visitas_totales: 9,
-    visitas_verificadas: 9,
-    visitas_fuera_rango: 0,
-    efectividad_porcentaje: "100.0%",
-    monto_pactado_usd: 1980.0,
-    estado_turno: "FINALIZADO",
-  },
-  {
-    fecha: "2026-11-10",
-    vendedor: "David Paredes",
-    email: "david.paredes@routrack.ec",
-    hora_inicio: "08:30:00",
-    hora_fin: "18:05:40",
-    duracion_horas: "9h 35m",
-    kilometros: 42.1,
-    visitas_totales: 7,
-    visitas_verificadas: 6,
-    visitas_fuera_rango: 1,
-    efectividad_porcentaje: "85.7%",
-    monto_pactado_usd: 1150.0,
-    estado_turno: "FINALIZADO",
-  },
-  {
-    fecha: "2026-11-10",
-    vendedor: "Sofía Montalvo",
-    email: "sofia.montalvo@routrack.ec",
-    hora_inicio: "08:45:12",
-    hora_fin: "15:30:00",
-    duracion_horas: "6h 44m",
-    kilometros: 19.2,
-    visitas_totales: 4,
-    visitas_verificadas: 4,
-    visitas_fuera_rango: 0,
-    efectividad_porcentaje: "100.0%",
-    monto_pactado_usd: 630.0,
-    estado_turno: "FINALIZADO",
-  },
-];
+interface ReportShiftViewRow extends ReportShiftRow {
+  id: string;
+  vendedor_id: string;
+}
+
+interface ProfileLookup {
+  id: string;
+  nombre_completo: string;
+  email: string;
+}
+
+interface RawJornadaRow {
+  id: string;
+  vendedor_id: string;
+  estado: string | null;
+  distancia_total_km: number | string | null;
+  fecha_inicio: string;
+  fecha_fin: string | null;
+}
+
+interface RawVisitaRow {
+  id: string;
+  jornada_id: string;
+  estado: string;
+  precios_pactados_compromisos: unknown;
+}
+
+interface RawGpsRow {
+  jornada_id: string;
+  ubicacion: unknown;
+  registrado_en: string;
+  es_simulado: boolean | null;
+}
+
+interface RawTextInteractionRow {
+  id: string;
+  organizacion_id: string;
+  jornada_id: string;
+  vendedor_id: string;
+  paquete_aplicacion: string;
+  nombre_aplicacion: string | null;
+  texto_capturado: string;
+  registrado_en: string;
+  previous_hash: string;
+  hmac_hash: string;
+  creado_en?: string;
+}
+
+function formatShiftDuration(startIso: string, endIso: string | null): string {
+  if (!endIso) return "En curso";
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return "—";
+  }
+  const totalMinutes = Math.floor((end - start) / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours}h ${minutes}m`;
+}
+
+function formatShiftTime(iso: string | null, fallback: string): string {
+  if (!iso) return fallback;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return date.toLocaleTimeString("es-EC", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function extractAgreedAmountUsd(rawPayload: unknown): number {
+  if (!rawPayload) return 0;
+
+  let parsed: unknown = rawPayload;
+  if (typeof rawPayload === "string") {
+    try {
+      parsed = JSON.parse(rawPayload);
+    } catch {
+      return 0;
+    }
+  }
+
+  if (Array.isArray(parsed)) {
+    return parsed.reduce<number>((sum, item) => {
+      if (typeof item === "object" && item !== null) {
+        const rec = item as Record<string, unknown>;
+        const sub = Number(rec.subtotal ?? rec.total_amount ?? 0);
+        return sum + (Number.isFinite(sub) ? sub : 0);
+      }
+      return sum;
+    }, 0);
+  }
+
+  if (typeof parsed === "object" && parsed !== null) {
+    const obj = parsed as Record<string, unknown>;
+    if (obj.total_amount !== undefined && obj.total_amount !== null) {
+      const total = Number(obj.total_amount);
+      if (Number.isFinite(total)) return total;
+    }
+    if (obj.monto_total !== undefined && obj.monto_total !== null) {
+      const total = Number(obj.monto_total);
+      if (Number.isFinite(total)) return total;
+    }
+    if (Array.isArray(obj.agreements)) {
+      return obj.agreements.reduce<number>((sum, item) => {
+        if (typeof item === "object" && item !== null) {
+          const rec = item as Record<string, unknown>;
+          const explicitSub = Number(rec.subtotal);
+          if (Number.isFinite(explicitSub) && explicitSub > 0) {
+            return sum + explicitSub;
+          }
+          const qty = Number(rec.quantity ?? 0);
+          const price = Number(rec.agreed_unit_price ?? 0);
+          const discount = Number(rec.discount_percentage ?? 0);
+          const computed = qty * price * (1 - discount / 100);
+          return sum + (Number.isFinite(computed) ? computed : 0);
+        }
+        return sum;
+      }, 0);
+    }
+  }
+
+  return 0;
+}
+
+function mapShiftStatusLabel(rawStatus: string | null): string {
+  switch ((rawStatus || "").toUpperCase()) {
+    case "CLOSED":
+    case "FINALIZADO":
+      return "FINALIZADO";
+    case "OPEN":
+      return "EN CURSO";
+    case "ABORTED":
+      return "ABORTADO";
+    default:
+      return rawStatus || "FINALIZADO";
+  }
+}
+
+function calculateHaversineKm(points: RawGpsRow[]): number {
+  const validCoords: LatLngPair[] = [];
+  for (const pt of points) {
+    if (pt.es_simulado) continue;
+    const coords = parsePostgisPoint(pt.ubicacion);
+    if (coords) {
+      validCoords.push(coords);
+    }
+  }
+  if (validCoords.length < 2) return 0;
+
+  let meters = 0;
+  for (let i = 1; i < validCoords.length; i++) {
+    meters += haversineDistance(validCoords[i - 1], validCoords[i]);
+  }
+  return Math.round((meters / 1000) * 100) / 100;
+}
 
 /**
  * 1. Estado Cargando: Skeleton Loader anatómico con animate-pulse (docs/DESIGN.md § 5.1)
@@ -212,128 +306,204 @@ export default function ReportsPage() {
   });
   const [selectedSeller, setSelectedSeller] = useState<string>("TODOS");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [rows, setRows] = useState<ReportShiftRow[]>([]);
+  const [rows, setRows] = useState<ReportShiftViewRow[]>([]);
+  const [profiles, setProfiles] = useState<ProfileLookup[]>([]);
   const [textInteractions, setTextInteractions] = useState<TextInteractionRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingTexts, setIsLoadingTexts] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [textErrorMessage, setTextErrorMessage] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+
+  const loadProfilesMap = useCallback(async (): Promise<Map<string, ProfileLookup>> => {
+    const supabase = createSupabaseClient();
+    const { data: perfilesData } = await supabase
+      .from("perfiles")
+      .select("id, nombre_completo, email")
+      .order("nombre_completo", { ascending: true });
+
+    const map = new Map<string, ProfileLookup>();
+    const list: ProfileLookup[] = [];
+    if (perfilesData) {
+      for (const p of perfilesData as ProfileLookup[]) {
+        map.set(p.id, p);
+        list.push(p);
+      }
+      setProfiles(list);
+    }
+    return map;
+  }, []);
 
   // Consulta de interacciones de texto corporativo consolidadas
   const loadTextInteractions = useCallback(async () => {
     setIsLoadingTexts(true);
+    setTextErrorMessage(null);
     try {
       const supabase = createSupabaseClient();
-      const { data, error } = await supabase
-        .from("interacciones_texto")
-        .select("*")
-        .order("registrado_en", { ascending: false });
+      const [profileMap, textsRes] = await Promise.all([
+        loadProfilesMap(),
+        supabase
+          .from("interacciones_texto")
+          .select("*")
+          .order("registrado_en", { ascending: false }),
+      ]);
 
-      if (error || !data || data.length === 0) {
-        setTextInteractions(DEMO_TEXT_INTERACTIONS);
-      } else {
-        const mapped: TextInteractionRecord[] = data.map((d: Record<string, unknown>) => ({
+      if (textsRes.error) {
+        setTextErrorMessage(
+          textsRes.error.message || "Error al consultar interacciones de texto en Supabase."
+        );
+        setTextInteractions([]);
+        return;
+      }
+
+      const rawRows = (textsRes.data || []) as RawTextInteractionRow[];
+      const mapped: TextInteractionRecord[] = rawRows.map((d) => {
+        const profile = profileMap.get(d.vendedor_id);
+        return {
           id: String(d.id),
           organizacion_id: String(d.organizacion_id),
           jornada_id: String(d.jornada_id),
           vendedor_id: String(d.vendedor_id),
-          vendedor_nombre: (d.nombre_aplicacion as string) || "Asesor Comercial",
+          vendedor_nombre: profile?.nombre_completo || "Asesor sin perfil",
+          vendedor_email: profile?.email || "",
           paquete_aplicacion: String(d.paquete_aplicacion),
-          nombre_aplicacion: (d.nombre_aplicacion as string) || null,
+          nombre_aplicacion: d.nombre_aplicacion || null,
           texto_capturado: String(d.texto_capturado),
           registrado_en: String(d.registrado_en),
           previous_hash: String(d.previous_hash),
           hmac_hash: String(d.hmac_hash),
-          created_at: d.created_at ? String(d.created_at) : undefined,
-        }));
-        setTextInteractions(mapped);
-      }
-    } catch {
-      setTextInteractions(DEMO_TEXT_INTERACTIONS);
+          created_at: d.creado_en ? String(d.creado_en) : undefined,
+        };
+      });
+      setTextInteractions(mapped);
+    } catch (err: unknown) {
+      setTextErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Error de conexión al consultar interacciones de texto."
+      );
+      setTextInteractions([]);
     } finally {
       setIsLoadingTexts(false);
     }
-  }, []);
+  }, [loadProfilesMap]);
 
   useEffect(() => {
     loadTextInteractions();
   }, [loadTextInteractions]);
 
-  // Consulta de datos en Supabase con fallback seguro a demostración
+  // Consulta real de jornadas, perfiles, visitas y telemetría GPS en Supabase
   const loadReports = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       const supabase = createSupabaseClient();
+      const dayStart = new Date(`${selectedDate}T00:00:00`).toISOString();
+      const dayEnd = new Date(`${selectedDate}T23:59:59.999`).toISOString();
 
-      const { data: jornadas, error: jornadasError } = await supabase
-        .from("jornadas_laborales")
-        .select("id, vendedor_id, estado, kilometros_totales, fecha_inicio, fecha_fin")
-        .gte("fecha_inicio", `${selectedDate}T00:00:00`)
-        .lte("fecha_inicio", `${selectedDate}T23:59:59`);
+      const [profileMap, jornadasRes] = await Promise.all([
+        loadProfilesMap(),
+        supabase
+          .from("jornadas_laborales")
+          .select("id, vendedor_id, estado, distancia_total_km, fecha_inicio, fecha_fin")
+          .gte("fecha_inicio", dayStart)
+          .lte("fecha_inicio", dayEnd)
+          .order("fecha_inicio", { ascending: false }),
+      ]);
 
-      if (jornadasError) {
-        setRows(DEMO_REPORTS);
-      } else if (jornadas && jornadas.length > 0) {
-        const jornadaIds = jornadas.map((j) => j.id);
+      if (jornadasRes.error) {
+        setErrorMessage(
+          jornadasRes.error.message || "Error al consultar jornadas laborales en Supabase."
+        );
+        setRows([]);
+        return;
+      }
 
-        const { data: visitas } = await supabase
+      const jornadas = (jornadasRes.data || []) as RawJornadaRow[];
+      if (jornadas.length === 0) {
+        setRows([]);
+        return;
+      }
+
+      const jornadaIds = jornadas.map((j) => j.id);
+      const needsGpsFallbackIds = jornadas
+        .filter((j) => !j.distancia_total_km || Number(j.distancia_total_km) <= 0)
+        .map((j) => j.id);
+
+      const [visitasRes, gpsRes] = await Promise.all([
+        supabase
           .from("actividades_comerciales")
           .select("id, jornada_id, estado, precios_pactados_compromisos")
-          .in("jornada_id", jornadaIds);
+          .in("jornada_id", jornadaIds),
+        needsGpsFallbackIds.length > 0
+          ? supabase
+              .from("ubicaciones_gps")
+              .select("jornada_id, ubicacion, registrado_en, es_simulado")
+              .in("jornada_id", needsGpsFallbackIds)
+              .order("registrado_en", { ascending: true })
+              .range(0, 4999)
+          : Promise.resolve({ data: [] as RawGpsRow[], error: null }),
+      ]);
 
-        const mapped: ReportShiftRow[] = jornadas.map((j, idx) => {
-          const sellerVisits = (visitas || []).filter((v) => v.jornada_id === j.id);
-          const verif = sellerVisits.filter((v) => v.estado === "VERIFIED").length;
-          const outRange = sellerVisits.filter((v) => v.estado === "OUT_OF_RANGE").length;
-          const totalV = verif + outRange;
-          const pct = totalV > 0 ? `${((verif / totalV) * 100).toFixed(1)}%` : "100.0%";
+      const visitas = (visitasRes.data || []) as RawVisitaRow[];
+      const gpsPoints = (gpsRes.data || []) as RawGpsRow[];
 
-          const startStr = j.fecha_inicio
-            ? new Date(j.fecha_inicio).toTimeString().slice(0, 8)
-            : "08:00:00";
-          const endStr = j.fecha_fin
-            ? new Date(j.fecha_fin).toTimeString().slice(0, 8)
-            : "En jornada";
-
-          return {
-            fecha: selectedDate,
-            vendedor: `Asesor Comercial ${idx + 1}`,
-            email: `vendedor${idx + 1}@routrack.ec`,
-            hora_inicio: startStr,
-            hora_fin: endStr,
-            duracion_horas: j.fecha_fin ? "8h 30m" : "En curso",
-            kilometros: j.kilometros_totales || 25.0,
-            visitas_totales: totalV,
-            visitas_verificadas: verif,
-            visitas_fuera_rango: outRange,
-            efectividad_porcentaje: pct,
-            monto_pactado_usd: 1250.0,
-            estado_turno: j.estado || "FINALIZADO",
-          };
-        });
-
-        setRows(mapped);
-      } else {
-        const today = new Date().toISOString().slice(0, 10);
-        if (selectedDate === today) {
-          setRows(DEMO_REPORTS);
-        } else {
-          setRows([]);
-        }
+      const gpsByShift = new Map<string, RawGpsRow[]>();
+      for (const pt of gpsPoints) {
+        const arr = gpsByShift.get(pt.jornada_id) || [];
+        arr.push(pt);
+        gpsByShift.set(pt.jornada_id, arr);
       }
+
+      const mapped: ReportShiftViewRow[] = jornadas.map((j) => {
+        const profile = profileMap.get(j.vendedor_id);
+        const sellerVisits = visitas.filter((v) => v.jornada_id === j.id);
+        const verif = sellerVisits.filter((v) => v.estado === "VERIFIED").length;
+        const outRange = sellerVisits.filter((v) => v.estado === "OUT_OF_RANGE").length;
+        const totalV = sellerVisits.length;
+        const pct = totalV > 0 ? `${((verif / totalV) * 100).toFixed(1)}%` : "0.0%";
+
+        const dbKm = Number(j.distancia_total_km || 0);
+        const shiftGps = gpsByShift.get(j.id) || [];
+        const realKm = dbKm > 0 ? Math.round(dbKm * 100) / 100 : calculateHaversineKm(shiftGps);
+
+        const realMontoUsd = sellerVisits.reduce((sum, v) => {
+          return sum + extractAgreedAmountUsd(v.precios_pactados_compromisos);
+        }, 0);
+
+        return {
+          id: j.id,
+          vendedor_id: j.vendedor_id,
+          fecha: selectedDate,
+          vendedor: profile?.nombre_completo || "Asesor sin perfil",
+          email: profile?.email || "Sin correo registrado",
+          hora_inicio: formatShiftTime(j.fecha_inicio, "—"),
+          hora_fin: formatShiftTime(j.fecha_fin, "En jornada"),
+          duracion_horas: formatShiftDuration(j.fecha_inicio, j.fecha_fin),
+          kilometros: realKm,
+          visitas_totales: totalV,
+          visitas_verificadas: verif,
+          visitas_fuera_rango: outRange,
+          efectividad_porcentaje: pct,
+          monto_pactado_usd: Math.round(realMontoUsd * 100) / 100,
+          estado_turno: mapShiftStatusLabel(j.estado),
+        };
+      });
+
+      setRows(mapped);
     } catch (err: unknown) {
-      if (err instanceof Error && err.message.includes("network")) {
-        setErrorMessage("Timeout de red al conectar con Supabase");
-      } else {
-        setRows(DEMO_REPORTS);
-      }
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Timeout de red al conectar con Supabase"
+      );
+      setRows([]);
     } finally {
       setIsLoading(false);
     }
-  }, [selectedDate]);
+  }, [selectedDate, loadProfilesMap]);
 
   useEffect(() => {
     loadReports();
@@ -355,33 +525,47 @@ export default function ReportsPage() {
     });
   }, [rows, selectedSeller, searchQuery]);
 
-  // Lista única de vendedores para el selector
+  // Lista única de vendedores para el selector de jornadas
   const availableSellers = useMemo(() => {
-    const list = Array.from(new Set(rows.map((r) => r.vendedor)));
-    return list;
+    return Array.from(new Set(rows.map((r) => r.vendedor)));
   }, [rows]);
+
+  // Lista de vendedores (id + nombre) para la pestaña de interacciones de texto
+  const textSellersCatalog = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of profiles) {
+      map.set(p.id, p.nombre_completo);
+    }
+    for (const ti of textInteractions) {
+      if (!map.has(ti.vendedor_id)) {
+        map.set(ti.vendedor_id, ti.vendedor_nombre || "Asesor sin perfil");
+      }
+    }
+    return Array.from(map.entries()).map(([id, nombre]) => ({ id, nombre }));
+  }, [profiles, textInteractions]);
 
   // Métricas agregadas de la tabla
   const totals = useMemo(() => {
     let km = 0;
     let verif = 0;
     let out = 0;
+    let totalVisitas = 0;
     let monto = 0;
 
     for (const r of filteredRows) {
       km += r.kilometros;
       verif += r.visitas_verificadas;
       out += r.visitas_fuera_rango;
+      totalVisitas += r.visitas_totales;
       monto += r.monto_pactado_usd;
     }
 
-    const totalV = verif + out;
-    const eff = totalV > 0 ? (verif / totalV) * 100 : 100;
+    const eff = totalVisitas > 0 ? (verif / totalVisitas) * 100 : 0;
 
     return {
       totalAsesores: filteredRows.length,
       kilometrosTotales: Math.round(km * 10) / 10,
-      visitasTotales: totalV,
+      visitasTotales: totalVisitas,
       visitasVerificadas: verif,
       visitasFueraRango: out,
       efectividadPromedio: eff.toFixed(1),
@@ -491,274 +675,277 @@ export default function ReportsPage() {
         <TextInteractionsTable
           records={textInteractions}
           isLoading={isLoadingTexts}
+          error={textErrorMessage}
           onRetry={loadTextInteractions}
-          vendedoresList={availableSellers.map((name) => ({ id: name, nombre: name }))}
+          vendedoresList={textSellersCatalog}
           title="Auditoría Consolidada de Textos y Acuerdos Comerciales"
           description="Histórico centralizado de interacciones capturadas en terminales móviles durante jornadas laborales con respaldo criptográfico HMAC-SHA256."
         />
       ) : (
         <>
           {/* Barra de Filtros Interactivos */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
-            {/* Buscador predictivo */}
-            <div className="relative min-w-[200px] flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar por vendedor o correo..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50/50 pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-hidden"
-              />
-            </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-1 flex-wrap items-center gap-3">
+                {/* Buscador predictivo */}
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Buscar por vendedor o correo..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50/50 pl-9 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-hidden"
+                  />
+                </div>
 
-            {/* Selector de Asesor */}
-            <div className="flex items-center gap-1.5 min-w-[170px]">
-              <User className="h-4 w-4 text-slate-400 shrink-0" />
-              <select
-                value={selectedSeller}
-                onChange={(e) => setSelectedSeller(e.target.value)}
-                aria-label="Filtrar por Asesor"
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
-              >
-                <option value="TODOS">Todos los Asesores</option>
-                {availableSellers.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
+                {/* Selector de Asesor */}
+                <div className="flex items-center gap-1.5 min-w-[170px]">
+                  <User className="h-4 w-4 text-slate-400 shrink-0" />
+                  <select
+                    value={selectedSeller}
+                    onChange={(e) => setSelectedSeller(e.target.value)}
+                    aria-label="Filtrar por Asesor"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
+                  >
+                    <option value="TODOS">Todos los Asesores</option>
+                    {availableSellers.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            {/* Selector de Fecha de Jornada */}
-            <div className="flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                aria-label="Filtrar por Fecha de Jornada"
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
-              />
+                {/* Selector de Fecha de Jornada */}
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                    aria-label="Filtrar por Fecha de Jornada"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {(searchQuery || selectedSeller !== "TODOS") && (
+                <button
+                  onClick={handleResetFilters}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Limpiar</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {(searchQuery || selectedSeller !== "TODOS") && (
-            <button
-              onClick={handleResetFilters}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Limpiar</span>
-            </button>
+          {/* Manejo de los 4 Estados Obligatorios de Interfaz */}
+          {isLoading ? (
+            <ReportsSkeletonLoader />
+          ) : errorMessage ? (
+            <ReportsErrorState
+              errorMessage={errorMessage}
+              onRetry={loadReports}
+            />
+          ) : filteredRows.length === 0 ? (
+            <ReportsEmptyState onReset={handleResetFilters} />
+          ) : (
+            <>
+              {/* Tarjetas KPI Resumen del Reporte */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Asesores en Jornada
+                    </span>
+                    <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
+                      <User className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-slate-900">
+                      {totals.totalAsesores}
+                    </span>
+                    <span className="text-xs text-slate-500">registrados</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">Fuerza comercial auditada</p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Kilómetros Totales
+                    </span>
+                    <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+                      <Route className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-slate-900">
+                      {totals.kilometrosTotales.toFixed(1)} km
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">Trazado total acumulado</p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Efectividad de Visitas
+                    </span>
+                    <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
+                      <CheckCircle2 className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-slate-900">
+                      {totals.efectividadPromedio}%
+                    </span>
+                    <span className="text-xs text-emerald-600 font-semibold">
+                      ({totals.visitasVerificadas} de {totals.visitasTotales})
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {totals.visitasFueraRango} fuera de geocerca
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Compromisos Pactados
+                    </span>
+                    <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
+                      <DollarSign className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-slate-900">
+                      ${totals.montoTotalUSD.toLocaleString("es-EC", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">Total en pedidos pactados</p>
+                </div>
+              </div>
+
+              {/* Tabla de Vista Previa del Reporte */}
+              <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      Vista Previa del Reporte a Exportar ({filteredRows.length} filas)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Archivo de salida: <code className="font-mono text-blue-600 font-bold">{buildReportFileName(selectedDate)}</code>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <Info className="h-4 w-4 text-blue-500" />
+                    <span>Compatible con Microsoft Excel (UTF-8 BOM)</span>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                        <th className="py-3 px-4">Fecha</th>
+                        <th className="py-3 px-4">Vendedor</th>
+                        <th className="py-3 px-4">Horario</th>
+                        <th className="py-3 px-4">Duración</th>
+                        <th className="py-3 px-4 text-right">Kilómetros</th>
+                        <th className="py-3 px-4 text-center">Visitas</th>
+                        <th className="py-3 px-4 text-center">Efectividad</th>
+                        <th className="py-3 px-4 text-right">Monto Pactado</th>
+                        <th className="py-3 px-4 text-center">Estado</th>
+                        <th className="py-3 px-4 text-center">Auditoría</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {filteredRows.map((r) => (
+                        <tr
+                          key={r.id}
+                          className="hover:bg-slate-50/80 transition-colors"
+                        >
+                          <td className="py-3 px-4 whitespace-nowrap text-slate-700 font-mono text-[11px]">
+                            {r.fecha}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div>
+                              <p className="font-semibold text-slate-900">{r.vendedor}</p>
+                              <p className="text-[11px] text-slate-400 font-mono">{r.email}</p>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-slate-700 font-mono text-[11px]">
+                            {r.hora_inicio} - {r.hora_fin}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-slate-600">
+                            {r.duracion_horas}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-right font-mono font-bold text-slate-800">
+                            {r.kilometros.toFixed(1)} km
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-center">
+                            <span className="inline-flex items-center gap-1">
+                              <span className="text-emerald-700 font-semibold">{r.visitas_verificadas}</span>
+                              <span className="text-slate-400">/</span>
+                              <span className="text-slate-600">{r.visitas_totales}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-center">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                r.visitas_fuera_rango === 0
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                              }`}
+                            >
+                              {r.efectividad_porcentaje}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-right font-mono font-bold text-purple-700">
+                            ${r.monto_pactado_usd.toFixed(2)}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-center">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                                r.estado_turno === "FINALIZADO"
+                                  ? "bg-slate-100 text-slate-700"
+                                  : r.estado_turno === "ABORTADO"
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-blue-100 text-blue-700"
+                              }`}
+                            >
+                              {r.estado_turno}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap text-center">
+                            <Link
+                              href={`/history/${r.id}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                              title="Inspeccionar detalle histórico e interacciones de texto"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>Ver</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
           )}
-        </div>
-      </div>
-
-      {/* Manejo de los 4 Estados Obligatorios de Interfaz */}
-      {isLoading ? (
-        <ReportsSkeletonLoader />
-      ) : errorMessage ? (
-        <ReportsErrorState
-          errorMessage={errorMessage}
-          onRetry={loadReports}
-        />
-      ) : filteredRows.length === 0 ? (
-        <ReportsEmptyState onReset={handleResetFilters} />
-      ) : (
-        <>
-          {/* Tarjetas KPI Resumen del Reporte */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Asesores en Jornada
-                </span>
-                <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
-                  <User className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">
-                  {totals.totalAsesores}
-                </span>
-                <span className="text-xs text-slate-500">registrados</span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">Fuerza comercial auditada</p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Kilómetros Totales
-                </span>
-                <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
-                  <Route className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">
-                  {totals.kilometrosTotales.toFixed(1)} km
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">Trazado total acumulado</p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Efectividad de Visitas
-                </span>
-                <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">
-                  {totals.efectividadPromedio}%
-                </span>
-                <span className="text-xs text-emerald-600 font-semibold">
-                  ({totals.visitasVerificadas} de {totals.visitasTotales})
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">
-                {totals.visitasFueraRango} fuera de geocerca
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Compromisos Pactados
-                </span>
-                <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
-                  <DollarSign className="h-4 w-4" />
-                </div>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-900">
-                  ${totals.montoTotalUSD.toLocaleString("es-EC", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">Total en pedidos pactados</p>
-            </div>
-          </div>
-
-          {/* Tabla de Vista Previa del Reporte */}
-          <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                  Vista Previa del Reporte a Exportar ({filteredRows.length} filas)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Archivo de salida: <code className="font-mono text-blue-600 font-bold">{buildReportFileName(selectedDate)}</code>
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                <Info className="h-4 w-4 text-blue-500" />
-                <span>Compatible con Microsoft Excel (UTF-8 BOM)</span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                    <th className="py-3 px-4">Fecha</th>
-                    <th className="py-3 px-4">Vendedor</th>
-                    <th className="py-3 px-4">Horario</th>
-                    <th className="py-3 px-4">Duración</th>
-                    <th className="py-3 px-4 text-right">Kilómetros</th>
-                    <th className="py-3 px-4 text-center">Visitas</th>
-                    <th className="py-3 px-4 text-center">Efectividad</th>
-                    <th className="py-3 px-4 text-right">Monto Pactado</th>
-                    <th className="py-3 px-4 text-center">Estado</th>
-                    <th className="py-3 px-4 text-center">Auditoría</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {filteredRows.map((r, index) => (
-                    <tr
-                      key={`${r.vendedor}-${index}`}
-                      className="hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-700 font-mono text-[11px]">
-                        {r.fecha}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div>
-                          <p className="font-semibold text-slate-900">{r.vendedor}</p>
-                          <p className="text-[11px] text-slate-400 font-mono">{r.email}</p>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-700 font-mono text-[11px]">
-                        {r.hora_inicio} - {r.hora_fin}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-600">
-                        {r.duracion_horas}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-right font-mono font-bold text-slate-800">
-                        {r.kilometros.toFixed(1)} km
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-center">
-                        <span className="inline-flex items-center gap-1">
-                          <span className="text-emerald-700 font-semibold">{r.visitas_verificadas}</span>
-                          <span className="text-slate-400">/</span>
-                          <span className="text-slate-600">{r.visitas_totales}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-center">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            r.visitas_fuera_rango === 0
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-amber-50 text-amber-800 border border-amber-200"
-                          }`}
-                        >
-                          {r.efectividad_porcentaje}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-right font-mono font-bold text-purple-700">
-                        ${r.monto_pactado_usd.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-center">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
-                            r.estado_turno === "FINALIZADO"
-                              ? "bg-slate-100 text-slate-700"
-                              : "bg-blue-100 text-blue-700"
-                          }`}
-                        >
-                          {r.estado_turno}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-center">
-                        <Link
-                          href={`/history/sh-980${index + 1}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 hover:bg-emerald-100 transition-colors"
-                          title="Inspeccionar detalle histórico e interacciones de texto"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>Ver</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </>
       )}
-    </>
-  )}
-</div>
+    </div>
   );
 }

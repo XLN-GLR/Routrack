@@ -14,133 +14,60 @@ import {
 import {
   AuditLogRecord,
   AuditIntegritySummary,
+  AuditSeverity,
   verifyChainContinuity,
 } from "@/types/audit";
 import { AuditLogTable } from "@/components/audit/AuditLogTable";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
+import { parsePostgisPoint } from "@/lib/geo/spatial";
 
-// Dataset representativo y coherente de auditoría para Quito, Ecuador
-const DEMO_AUDIT_RECORDS: AuditLogRecord[] = [
-  {
-    id: 101,
-    organizacion_id: "org-001",
-    usuario_id: "usr-carlos-01",
-    vendedor_nombre: "Carlos Zambrano",
-    vendedor_email: "carlos.zambrano@routrack.ec",
-    tipo_evento: "SHIFT_OPENED",
-    severidad: "INFO",
-    metadatos: {
-      shift_id: "sh-9801",
-      device_model: "Samsung Galaxy A54",
-      battery_level: 98,
-      app_version: "1.0.0-rc",
-    },
-    ubicacion: { lat: -0.180653, lng: -78.467834 },
-    previous_hash: "ROUTRACK-SHIFT-INIT|sh-9801",
-    hmac_hash: "a1f8e24c90d56b3a72e8190c4fb3158e2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
-    created_at: "2026-11-09T08:00:15Z",
-  },
-  {
-    id: 102,
-    organizacion_id: "org-001",
-    usuario_id: "usr-carlos-01",
-    vendedor_nombre: "Carlos Zambrano",
-    vendedor_email: "carlos.zambrano@routrack.ec",
-    tipo_evento: "SIGNAL_LOST",
-    severidad: "WARNING",
-    metadatos: {
-      sector: "Túnel Guayasamín",
-      duration_seconds: 45,
-      battery_level: 94,
-      network_type: "NO_NETWORK",
-    },
-    ubicacion: { lat: -0.1912, lng: -78.4721 },
-    previous_hash: "a1f8e24c90d56b3a72e8190c4fb3158e2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c6d",
-    hmac_hash: "b2e9d35d81c47a2b61f7081d3ea2047f1b0a8d7c6e5f4a3b2c1d0e9f8a7b6c5e",
-    created_at: "2026-11-09T08:45:20Z",
-  },
-  {
-    id: 103,
-    organizacion_id: "org-001",
-    usuario_id: "usr-carlos-01",
-    vendedor_nombre: "Carlos Zambrano",
-    vendedor_email: "carlos.zambrano@routrack.ec",
-    tipo_evento: "GPS_DISABLED",
-    severidad: "WARNING",
-    metadatos: {
-      battery_level: 89,
-      provider_status: "GPS_PROVIDER_DISABLED",
-      reason: "Sensor apagado en Ajustes de Android por ahorro de energía",
-    },
-    ubicacion: { lat: -0.185, lng: -78.48 },
-    previous_hash: "b2e9d35d81c47a2b61f7081d3ea2047f1b0a8d7c6e5f4a3b2c1d0e9f8a7b6c5e",
-    hmac_hash: "c3d0c46e72b38b1c50e6f72e2db1f36e0a9f7c6b5d4e3f2a1b0c9d8e7f6a5b4d",
-    created_at: "2026-11-09T09:15:02Z",
-  },
-  {
-    id: 104,
-    organizacion_id: "org-001",
-    usuario_id: "usr-sofia-02",
-    vendedor_nombre: "Sofía Montalvo",
-    vendedor_email: "sofia.montalvo@routrack.ec",
-    tipo_evento: "MOCK_LOCATION_DETECTED",
-    severidad: "CRITICAL",
-    metadatos: {
-      is_mock: true,
-      provider: "fake_gps_app_mock_provider",
-      accuracy_reported: 2.1,
-      alert_action: "Punto marcado con is_mock = true y excluido de KPIs",
-    },
-    ubicacion: { lat: -0.178, lng: -78.49 },
-    previous_hash: "c3d0c46e72b38b1c50e6f72e2db1f36e0a9f7c6b5d4e3f2a1b0c9d8e7f6a5b4d",
-    hmac_hash: "d4c1b57f63a29c0d41d5e63f1ca0e25d9f8e6b5a4c3d2e1f0a9b8c7d6e5f4a3c",
-    created_at: "2026-11-09T10:30:45Z",
-  },
-  {
-    id: 105,
-    organizacion_id: "org-001",
-    usuario_id: "usr-marco-03",
-    vendedor_nombre: "Marco Paredes",
-    vendedor_email: "marco.paredes@routrack.ec",
-    tipo_evento: "TIME_ANOMALY_DETECTED",
-    severidad: "WARNING",
-    metadatos: {
-      clock_skew_seconds: 142,
-      system_time_ms: 1731149400000,
-      satellite_time_ms: 1731149258000,
-      threshold_exceeded: true,
-    },
-    ubicacion: { lat: -0.174, lng: -78.476 },
-    previous_hash: "d4c1b57f63a29c0d41d5e63f1ca0e25d9f8e6b5a4c3d2e1f0a9b8c7d6e5f4a3c",
-    hmac_hash: "e5b2a68e54918d9e30c4d52e0b9fd14c8e7d5a4f3b2c1d0e9f8a7b6c5d4e3f2b",
-    created_at: "2026-11-09T11:50:10Z",
-  },
-  {
-    id: 106,
-    organizacion_id: "org-001",
-    usuario_id: "usr-carlos-01",
-    vendedor_nombre: "Carlos Zambrano",
-    vendedor_email: "carlos.zambrano@routrack.ec",
-    tipo_evento: "SHIFT_CLOSED",
-    severidad: "INFO",
-    metadatos: {
-      shift_id: "sh-9801",
-      total_distance_km: 34.6,
-      visits_completed: 6,
-      battery_level: 42,
-    },
-    ubicacion: { lat: -0.180653, lng: -78.467834 },
-    previous_hash: "e5b2a68e54918d9e30c4d52e0b9fd14c8e7d5a4f3b2c1d0e9f8a7b6c5d4e3f2b",
-    hmac_hash: "f6a3979f45807e8f21b3c41d9a8ec03b7d6c4f3e2a1b0c9d8e7f6a5b4c3d2e1a",
-    created_at: "2026-11-09T17:30:00Z",
-  },
-];
+interface ProfileRow {
+  id: string;
+  nombre_completo: string;
+  email: string;
+}
 
-const VENDEDORES_CATALOG = [
-  { id: "usr-carlos-01", nombre: "Carlos Zambrano" },
-  { id: "usr-sofia-02", nombre: "Sofía Montalvo" },
-  { id: "usr-marco-03", nombre: "Marco Paredes" },
-];
+interface RawAuditLogRow {
+  id: string | number;
+  organizacion_id: string;
+  usuario_id: string | null;
+  tipo_evento: string;
+  severidad: string;
+  metadatos: Record<string, unknown> | null;
+  ubicacion: unknown;
+  hmac_hash: string;
+  previous_hash: string;
+  created_at: string;
+}
+
+function decodeAuditLocation(rawLocation: unknown): { lat: number; lng: number } | null {
+  const parsed = parsePostgisPoint(rawLocation);
+  if (parsed) {
+    return { lat: parsed[0], lng: parsed[1] };
+  }
+  if (
+    typeof rawLocation === "object" &&
+    rawLocation !== null &&
+    "lat" in rawLocation &&
+    "lng" in rawLocation
+  ) {
+    const obj = rawLocation as { lat: unknown; lng: unknown };
+    const lat = Number(obj.lat);
+    const lng = Number(obj.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
+  }
+  return null;
+}
+
+function normalizeSeverity(raw: string): AuditSeverity {
+  const upper = (raw || "").toUpperCase();
+  if (upper === "CRITICAL" || upper === "WARNING" || upper === "INFO") {
+    return upper;
+  }
+  return "INFO";
+}
 
 /**
  * 1. Estado Cargando: Skeleton Loader anatómico con animate-pulse (docs/DESIGN.md § 5.1)
@@ -234,59 +161,105 @@ function AuditErrorState({
   );
 }
 
+/**
+ * 3. Estado Vacío: Cuando la bitácora de la organización aún no tiene eventos (docs/DESIGN.md § 5.3)
+ */
+function AuditEmptyState({ onRefresh }: { onRefresh: () => void }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-12 text-center shadow-xs flex flex-col items-center justify-center">
+      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 mb-4">
+        <ShieldCheck className="h-8 w-8" />
+      </div>
+      <h3 className="text-base font-semibold text-slate-900">
+        No hay eventos registrados en la bitácora de auditoría
+      </h3>
+      <p className="text-xs text-slate-500 max-w-md mt-1 leading-relaxed">
+        Los eventos de inicio y cierre de jornada, alertas de GPS apagado, anomalías de reloj y verificaciones HMAC-SHA256 aparecerán aquí conforme los asesores sincronicen desde la aplicación móvil.
+      </p>
+      <button
+        onClick={onRefresh}
+        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-xs"
+      >
+        <RefreshCw className="h-3.5 w-3.5" />
+        <span>Actualizar Bitácora</span>
+      </button>
+    </div>
+  );
+}
+
 export default function AuditPage() {
   const [records, setRecords] = useState<AuditLogRecord[]>([]);
+  const [backupRecords, setBackupRecords] = useState<AuditLogRecord[] | null>(null);
+  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isTamperedSimulation, setIsTamperedSimulation] = useState(false);
 
-  // Carga de registros de auditoría
+  // Carga real de registros de auditoría y cruce con perfiles de la organización
   const fetchAuditLogs = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
+    setIsTamperedSimulation(false);
+    setBackupRecords(null);
 
     try {
       const supabase = createSupabaseClient();
-      // Intento de consulta a Supabase (tabla bitacora_auditoria o vista audit_logs)
-      const { data, error } = await supabase
-        .from("bitacora_auditoria")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(100);
+      const [auditRes, perfilesRes] = await Promise.all([
+        supabase
+          .from("bitacora_auditoria")
+          .select("id, organizacion_id, usuario_id, tipo_evento, severidad, metadatos, ubicacion, hmac_hash, previous_hash, created_at")
+          .order("created_at", { ascending: false })
+          .limit(200),
+        supabase
+          .from("perfiles")
+          .select("id, nombre_completo, email")
+          .order("nombre_completo", { ascending: true }),
+      ]);
 
-      if (error) {
-        // En caso de que no haya conexión en pruebas locales, fallback transparente al demo de Quito
-        setRecords(DEMO_AUDIT_RECORDS);
-      } else if (data && data.length > 0) {
-        // Mapeo seguro de registros de Supabase
-        const mapped: AuditLogRecord[] = data.map((item: Record<string, unknown>, idx: number) => {
-          const loc = item.ubicacion as { lat?: number; lng?: number } | undefined;
-          return {
-            id: (item.id as string | number) || idx + 1,
-            organizacion_id: String(item.organizacion_id || "org-001"),
-            usuario_id: item.usuario_id ? String(item.usuario_id) : null,
-            vendedor_nombre: item.vendedor_nombre ? String(item.vendedor_nombre) : "Asesor Comercial",
-            tipo_evento: String(item.tipo_evento || "SYSTEM_EVENT"),
-            severidad: (item.severidad as "INFO" | "WARNING" | "CRITICAL") || "INFO",
-            metadatos: (item.metadatos as Record<string, unknown>) || {},
-            ubicacion: loc ? { lat: loc.lat || -0.18, lng: loc.lng || -78.46 } : null,
-            hmac_hash: String(item.hmac_hash || ""),
-            previous_hash: String(item.previous_hash || ""),
-            created_at: String(item.created_at || new Date().toISOString()),
-          };
-        });
-        setRecords(mapped);
-      } else {
-        setRecords(DEMO_AUDIT_RECORDS);
+      if (auditRes.error) {
+        setErrorMessage(
+          auditRes.error.message || "Error al consultar bitacora_auditoria en Supabase."
+        );
+        setRecords([]);
+        return;
       }
+
+      const profileList = (perfilesRes.data || []) as ProfileRow[];
+      setProfiles(profileList);
+      const profileMap = new Map<string, ProfileRow>();
+      for (const p of profileList) {
+        profileMap.set(p.id, p);
+      }
+
+      const rawRows = (auditRes.data || []) as RawAuditLogRow[];
+      const mapped: AuditLogRecord[] = rawRows.map((item) => {
+        const profile = item.usuario_id ? profileMap.get(String(item.usuario_id)) : undefined;
+        return {
+          id: item.id,
+          organizacion_id: String(item.organizacion_id),
+          usuario_id: item.usuario_id ? String(item.usuario_id) : null,
+          vendedor_nombre:
+            profile?.nombre_completo || (item.usuario_id ? "Asesor Comercial" : "Sistema"),
+          vendedor_email: profile?.email || undefined,
+          tipo_evento: String(item.tipo_evento || "SYSTEM_EVENT"),
+          severidad: normalizeSeverity(item.severidad),
+          metadatos: item.metadatos && typeof item.metadatos === "object" ? item.metadatos : {},
+          ubicacion: decodeAuditLocation(item.ubicacion),
+          hmac_hash: String(item.hmac_hash || ""),
+          previous_hash: String(item.previous_hash || ""),
+          created_at: String(item.created_at),
+        };
+      });
+
+      setRecords(mapped);
     } catch (err: unknown) {
-      // Fallback a DEMO si no hay variables de entorno o red
-      if (err instanceof Error && err.message.includes("network")) {
-        setErrorMessage("Timeout de red al conectar con Supabase");
-      } else {
-        setRecords(DEMO_AUDIT_RECORDS);
-      }
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Timeout de red al conectar con Supabase"
+      );
+      setRecords([]);
     } finally {
       setIsLoading(false);
     }
@@ -295,6 +268,20 @@ export default function AuditPage() {
   useEffect(() => {
     fetchAuditLogs();
   }, [fetchAuditLogs]);
+
+  // Catálogo dinámico de asesores para el filtro de la tabla
+  const vendedoresList = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of profiles) {
+      map.set(p.id, p.nombre_completo);
+    }
+    for (const r of records) {
+      if (r.usuario_id && !map.has(r.usuario_id)) {
+        map.set(r.usuario_id, r.vendedor_nombre || "Asesor Comercial");
+      }
+    }
+    return Array.from(map.entries()).map(([id, nombre]) => ({ id, nombre }));
+  }, [profiles, records]);
 
   // Auditoría forense de integridad de la cadena
   const integritySummary: AuditIntegritySummary = useMemo(() => {
@@ -309,28 +296,33 @@ export default function AuditPage() {
     }, 600);
   };
 
-  // Alternar simulación de alteración para demostración y verificación de alertas forenses
+  // Alternar simulación de alteración para verificación visual de alertas forenses
   const toggleTamperSimulation = () => {
-    if (isTamperedSimulation) {
-      // Restaurar dataset limpio
-      setRecords(DEMO_AUDIT_RECORDS);
+    if (isTamperedSimulation && backupRecords) {
+      setRecords(backupRecords);
+      setBackupRecords(null);
       setIsTamperedSimulation(false);
-    } else {
-      // Inyectar adulteración deliberada en el registro #104 (romper previous_hash)
-      const tampered = DEMO_AUDIT_RECORDS.map((rec) => {
-        if (rec.id === 104) {
-          return {
-            ...rec,
-            previous_hash: "00000000_HASH_ADULTERADO_MANUALMENTE_00000000",
-            severidad: "CRITICAL" as const,
-            tipo_evento: "HMAC_CHAIN_TAMPERED",
-          };
-        }
-        return rec;
-      });
-      setRecords(tampered);
-      setIsTamperedSimulation(true);
+      return;
     }
+
+    if (records.length === 0) return;
+
+    const targetIdx = records.length > 1 ? 0 : 0;
+    const targetId = records[targetIdx].id;
+    setBackupRecords(records);
+    const tampered = records.map((rec) => {
+      if (rec.id === targetId) {
+        return {
+          ...rec,
+          previous_hash: "00000000_HASH_ADULTERADO_MANUALMENTE_00000000",
+          severidad: "CRITICAL" as const,
+          tipo_evento: "HMAC_CHAIN_TAMPERED",
+        };
+      }
+      return rec;
+    });
+    setRecords(tampered);
+    setIsTamperedSimulation(true);
   };
 
   return (
@@ -503,7 +495,7 @@ export default function AuditPage() {
         </div>
       </div>
 
-      {/* Banner Informativo / Barra de Demostración de Integridad */}
+      {/* Banner Informativo / Barra de Prueba Forense */}
       <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 gap-3 text-xs">
         <div className="flex items-center gap-2 text-purple-900">
           <Info className="h-4 w-4 text-purple-600 shrink-0" />
@@ -513,10 +505,11 @@ export default function AuditPage() {
           </span>
         </div>
 
-        {/* Toggle para pruebas de auditoría forense */}
+        {/* Toggle para pruebas de auditoría forense sobre los registros reales */}
         <button
           onClick={toggleTamperSimulation}
-          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border ${
+          disabled={records.length === 0 && !isTamperedSimulation}
+          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border disabled:opacity-50 disabled:cursor-not-allowed ${
             isTamperedSimulation
               ? "bg-red-600 hover:bg-red-700 text-white border-red-700"
               : "bg-white hover:bg-purple-100/60 text-purple-700 border-purple-200"
@@ -537,7 +530,7 @@ export default function AuditPage() {
         </button>
       </div>
 
-      {/* Contenido Dinámico: Cargando vs Error vs Tabla Adaptativa */}
+      {/* Contenido Dinámico: Cargando vs Error vs Vacío vs Tabla Adaptativa */}
       {isLoading ? (
         <AuditSkeletonLoader />
       ) : errorMessage ? (
@@ -545,11 +538,13 @@ export default function AuditPage() {
           errorMessage={errorMessage}
           onRetry={fetchAuditLogs}
         />
+      ) : records.length === 0 ? (
+        <AuditEmptyState onRefresh={fetchAuditLogs} />
       ) : (
         <AuditLogTable
           records={records}
           onResetFilters={fetchAuditLogs}
-          vendedoresList={VENDEDORES_CATALOG}
+          vendedoresList={vendedoresList}
         />
       )}
     </div>

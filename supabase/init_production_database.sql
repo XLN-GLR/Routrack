@@ -299,11 +299,19 @@ FOR SELECT USING (id = auth.uid() OR organizacion_id = public.jwt_organizacion_i
 
 DROP POLICY IF EXISTS "RLS_perfiles_admin_mutate" ON public.perfiles;
 CREATE POLICY "RLS_perfiles_admin_mutate" ON public.perfiles
-FOR ALL USING (organizacion_id = public.jwt_organizacion_id() AND public.jwt_rol() = 'ADMIN');
+FOR ALL
+USING (organizacion_id = public.jwt_organizacion_id() AND public.jwt_rol() = 'ADMIN')
+WITH CHECK (organizacion_id = public.jwt_organizacion_id() AND public.jwt_rol() = 'ADMIN');
 
 DROP POLICY IF EXISTS "RLS_perfiles_self_update" ON public.perfiles;
 CREATE POLICY "RLS_perfiles_self_update" ON public.perfiles
-FOR UPDATE USING (id = auth.uid() AND organizacion_id = public.jwt_organizacion_id());
+FOR UPDATE
+USING (id = auth.uid() AND organizacion_id = public.jwt_organizacion_id())
+WITH CHECK (
+    id = auth.uid()
+    AND organizacion_id = public.jwt_organizacion_id()
+    AND rol = (SELECT p.rol FROM public.perfiles p WHERE p.id = auth.uid())
+);
 
 -- Clientes
 DROP POLICY IF EXISTS "RLS_clientes_select" ON public.clientes;
@@ -546,6 +554,94 @@ BEGIN
 END;
 $$;
 
+-- 8.5. Cálculo Automático de Distancia Recorrida en Jornadas (PostGIS)
+CREATE OR REPLACE FUNCTION public.recalcular_distancia_jornada(p_jornada_id UUID)
+RETURNS NUMERIC(8, 2)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+    v_total_puntos INTEGER;
+    v_distancia_metros DOUBLE PRECISION;
+BEGIN
+    SELECT COUNT(*)
+    INTO v_total_puntos
+    FROM public.ubicaciones_gps
+    WHERE jornada_id = p_jornada_id
+      AND COALESCE(es_simulado, FALSE) = FALSE
+      AND ubicacion IS NOT NULL;
+
+    IF v_total_puntos < 2 THEN
+        RETURN 0.00;
+    END IF;
+
+    SELECT ST_Length(
+        ST_MakeLine(ubicacion ORDER BY registrado_en ASC)::geography
+    )
+    INTO v_distancia_metros
+    FROM public.ubicaciones_gps
+    WHERE jornada_id = p_jornada_id
+      AND COALESCE(es_simulado, FALSE) = FALSE
+      AND ubicacion IS NOT NULL;
+
+    RETURN ROUND((COALESCE(v_distancia_metros, 0.0) / 1000.0)::numeric, 2)::NUMERIC(8, 2);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.trg_fn_jornadas_distancia_al_cerrar()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+    v_calculada NUMERIC(8, 2);
+BEGIN
+    IF NEW.estado IN ('CLOSED', 'ABORTED') AND COALESCE(NEW.distancia_total_km, 0) <= 0 THEN
+        v_calculada := public.recalcular_distancia_jornada(NEW.id);
+        IF v_calculada > 0 THEN
+            NEW.distancia_total_km := v_calculada;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_jornadas_distancia_al_cerrar ON public.jornadas_laborales;
+CREATE TRIGGER trg_jornadas_distancia_al_cerrar
+BEFORE UPDATE OF estado, fecha_fin, distancia_total_km
+ON public.jornadas_laborales
+FOR EACH ROW
+EXECUTE FUNCTION public.trg_fn_jornadas_distancia_al_cerrar();
+
+CREATE OR REPLACE FUNCTION public.trg_fn_ubicaciones_actualizar_distancia()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+    v_calculada NUMERIC(8, 2);
+BEGIN
+    v_calculada := public.recalcular_distancia_jornada(NEW.jornada_id);
+    IF v_calculada > 0 THEN
+        UPDATE public.jornadas_laborales
+        SET distancia_total_km = GREATEST(COALESCE(distancia_total_km, 0), v_calculada)
+        WHERE id = NEW.jornada_id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_ubicaciones_actualizar_distancia_jornada ON public.ubicaciones_gps;
+CREATE TRIGGER trg_ubicaciones_actualizar_distancia_jornada
+AFTER INSERT ON public.ubicaciones_gps
+FOR EACH ROW
+WHEN (COALESCE(NEW.es_simulado, FALSE) = FALSE)
+EXECUTE FUNCTION public.trg_fn_ubicaciones_actualizar_distancia();
+
 -- ------------------------------------------------------------------------------
 -- 9. INICIALIZACIÓN DE DATOS (ORGANIZACIÓN Y USUARIO ADMINISTRADOR)
 -- ------------------------------------------------------------------------------
@@ -602,8 +698,8 @@ DECLARE
     user_nombre TEXT;
     user_telefono TEXT;
 BEGIN
-    IF NEW.raw_user_meta_data->>'organization_id' IS NOT NULL THEN
-        default_org_id := (NEW.raw_user_meta_data->>'organization_id')::UUID;
+    IF COALESCE(NEW.raw_user_meta_data->>'organization_id', NEW.raw_user_meta_data->>'organizacion_id') IS NOT NULL THEN
+        default_org_id := COALESCE(NEW.raw_user_meta_data->>'organization_id', NEW.raw_user_meta_data->>'organizacion_id')::UUID;
     ELSE
         SELECT id INTO default_org_id FROM public.organizaciones LIMIT 1;
         IF default_org_id IS NULL THEN
@@ -611,13 +707,14 @@ BEGIN
         END IF;
     END IF;
 
-    user_rol := COALESCE(NEW.raw_user_meta_data->>'rol', 'VENDEDOR');
+    user_rol := COALESCE(NEW.raw_user_meta_data->>'rol', NEW.raw_user_meta_data->>'role', 'VENDEDOR');
     IF user_rol NOT IN ('ADMIN', 'SUPERVISOR', 'VENDEDOR') THEN
         user_rol := 'VENDEDOR';
     END IF;
 
     user_nombre := COALESCE(
         NEW.raw_user_meta_data->>'nombre_completo',
+        NEW.raw_user_meta_data->>'full_name',
         NEW.raw_user_meta_data->>'name',
         split_part(NEW.email, '@', 1)
     );
@@ -644,8 +741,11 @@ BEGIN
     )
     ON CONFLICT (id) DO UPDATE
     SET 
+        organizacion_id = EXCLUDED.organizacion_id,
+        rol = EXCLUDED.rol,
         nombre_completo = EXCLUDED.nombre_completo,
         email = EXCLUDED.email,
+        telefono = COALESCE(EXCLUDED.telefono, public.perfiles.telefono),
         activo = TRUE;
 
     RETURN NEW;

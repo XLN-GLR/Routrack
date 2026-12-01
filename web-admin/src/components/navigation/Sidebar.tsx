@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ShieldAlert,
   FileText,
+  Users,
   ChevronLeft,
   ChevronRight,
   X,
@@ -69,6 +70,11 @@ const navItems: NavItem[] = [
     name: "Reportes de Jornada",
     href: "/reports",
     icon: FileText,
+  },
+  {
+    name: "Equipo y Vendedores",
+    href: "/users",
+    icon: Users,
   },
 ];
 
