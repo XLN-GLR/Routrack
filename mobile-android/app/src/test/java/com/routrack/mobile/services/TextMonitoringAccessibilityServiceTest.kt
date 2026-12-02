@@ -1,10 +1,13 @@
 package com.routrack.mobile.services
 
+import android.view.accessibility.AccessibilityEvent
 import com.empresa.routrack.data.local.dao.TextInteractionDao
 import com.empresa.routrack.data.local.entity.TextInteractionEntity
 import com.empresa.routrack.data.repository.TextInteractionRepository
 import com.empresa.routrack.data.repository.TextInteractionRepositoryImpl
 import com.routrack.mobile.security.HmacChainSigner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -15,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Suite de pruebas unitarias exhaustivas para el servicio de monitoreo de textos corporativos,
@@ -246,6 +250,336 @@ class TextMonitoringAccessibilityServiceTest {
 
         assertEquals("El hash previo del SMS debe ser el hash de WhatsApp", resWhatsApp.hmacHash, resSms.previousHash)
         assertEquals(64, resSms.hmacHash.length)
+    }
+
+    @Test
+    fun testDefaultDebounceAndLengthConstantsMatchSpec() {
+        assertEquals(2_500L, TextInteractionBuffer.DEFAULT_DEBOUNCE_MS)
+        assertEquals(3, TextInteractionBuffer.MIN_TEXT_LENGTH)
+    }
+
+    @Test
+    fun testDebounceGroupsRapidKeystrokesIntoSingleRecordWithoutSpam() = runBlocking {
+        val clock = AtomicLong(1_700_000_000_000L)
+        val buffer = createTestBuffer(debounceDelayMs = 150L, timeProvider = { clock.getAndIncrement() })
+        val session = TrackingSession(shiftId = shiftId, vendedorId = sellerId)
+
+        // Simular más de 200 pulsaciones consecutivas en WhatsApp
+        val fullMessage = "Acuerdo comercial confirmado: 250 unidades con 12% de descuento y entrega el martes antes del mediodia en bodega central."
+        val builder = StringBuilder()
+        repeat(220) { idx ->
+            val ch = fullMessage[idx % fullMessage.length]
+            builder.append(ch)
+            buffer.onEvent(
+                AccessibilityTextEvent(
+                    eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                    packageName = "com.whatsapp",
+                    text = builder.toString(),
+                    isPassword = false,
+                    windowId = 10,
+                    className = "android.widget.EditText"
+                ),
+                trackingSession = session
+            )
+        }
+
+        // Antes de vencer el debounce no debe haberse persistido ningún registro intermedio
+        delay(30L)
+        assertEquals(0, fakeDao.countPorJornada(shiftId))
+
+        // Al vencer el debounce debe existir exactamente 1 registro con el texto completo final
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 1 }
+        val saved = fakeDao.getInteraccionesPorJornada(shiftId)
+        assertEquals(1, saved.size)
+        assertEquals(builder.toString().trim(), saved.first().capturedText)
+        assertEquals("WhatsApp", saved.first().appLabel)
+
+        buffer.shutdown()
+    }
+
+    @Test
+    fun testImmediateFlushWhenFieldClearedOrReducedAfterSending() = runBlocking {
+        val clock = AtomicLong(1_700_000_100_000L)
+        val buffer = createTestBuffer(debounceDelayMs = 5_000L, timeProvider = { clock.getAndIncrement() })
+        val session = TrackingSession(shiftId = shiftId, vendedorId = sellerId)
+
+        // 1. Usuario escribe mensaje 1 y presiona enviar -> el campo queda vacío ""
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "Pedido de 30 cajas aprobado",
+                isPassword = false,
+                windowId = 1,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "",
+                isPassword = false,
+                windowId = 1,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 1 }
+
+        // 2. Usuario escribe mensaje 2 y el campo se reduce drásticamente a <= 1 char
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "Confirmar pago contra entrega",
+                isPassword = false,
+                windowId = 1,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "x",
+                isPassword = false,
+                windowId = 1,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 2 }
+        val saved = fakeDao.getInteraccionesPorJornada(shiftId)
+        assertEquals(2, saved.size)
+        assertEquals("Pedido de 30 cajas aprobado", saved[0].capturedText)
+        assertEquals("Confirmar pago contra entrega", saved[1].capturedText)
+        assertEquals(saved[0].hmacHash, saved[1].previousHash)
+
+        buffer.shutdown()
+    }
+
+    @Test
+    fun testImmediateFlushWhenSwitchingWindowAppOrFocus() = runBlocking {
+        val clock = AtomicLong(1_700_000_200_000L)
+        val buffer = createTestBuffer(debounceDelayMs = 5_000L, timeProvider = { clock.getAndIncrement() })
+        val session = TrackingSession(shiftId = shiftId, vendedorId = sellerId)
+
+        // 1. Escribe en WhatsApp y cambia de ventana a Mensajes SMS
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "Borrador WhatsApp antes de cambiar",
+                isPassword = false,
+                windowId = 11,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                packageName = "com.google.android.apps.messaging",
+                text = "",
+                isPassword = false,
+                windowId = 22,
+                className = "com.google.android.apps.messaging.ui.ConversationActivity"
+            ),
+            trackingSession = session
+        )
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 1 }
+
+        // 2. Escribe en SMS y cambia de foco a otro campo dentro de la misma app
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.google.android.apps.messaging",
+                text = "Mensaje SMS antes de perder foco",
+                isPassword = false,
+                windowId = 22,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_FOCUSED,
+                packageName = "com.google.android.apps.messaging",
+                text = "Buscar",
+                isPassword = false,
+                windowId = 22,
+                className = "android.widget.SearchView"
+            ),
+            trackingSession = session
+        )
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 2 }
+
+        // 3. Escribe en Chrome y cambia directamente con TYPE_VIEW_TEXT_CHANGED a otra app
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.android.chrome",
+                text = "Cotizacion web cliente",
+                isPassword = false,
+                windowId = 33,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "ok", // < 3 chars, no inicia nuevo buffer pero sí debe hacer flush del anterior
+                isPassword = false,
+                windowId = 11,
+                className = "android.widget.EditText"
+            ),
+            trackingSession = session
+        )
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 3 }
+        val saved = fakeDao.getInteraccionesPorJornada(shiftId)
+        assertEquals(
+            listOf(
+                "Borrador WhatsApp antes de cambiar",
+                "Mensaje SMS antes de perder foco",
+                "Cotizacion web cliente"
+            ),
+            saved.map { it.capturedText }
+        )
+
+        buffer.shutdown()
+    }
+
+    @Test
+    fun testNoiseFilterIgnoresKeyboardsSystemUiAndShortTexts() = runBlocking {
+        val clock = AtomicLong(1_700_000_300_000L)
+        val buffer = createTestBuffer(debounceDelayMs = 80L, timeProvider = { clock.getAndIncrement() })
+        val session = TrackingSession(shiftId = shiftId, vendedorId = sellerId)
+
+        val ignoredPackages = listOf(
+            "com.android.systemui",
+            "com.google.android.inputmethod.latin",
+            "com.samsung.android.honeyboard",
+            "com.swiftkey",
+            "com.touchtype.swiftkey",
+            "com.empresa.routrack"
+        )
+
+        ignoredPackages.forEach { pkg ->
+            buffer.onEvent(
+                AccessibilityTextEvent(
+                    eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                    packageName = pkg,
+                    text = "Texto de teclado o sistema que debe ignorarse",
+                    isPassword = false
+                ),
+                trackingSession = session
+            )
+        }
+
+        // Textos de longitud < 3 tras trim() deben ignorarse
+        listOf("a", "ok", "  si  ", "   ").forEach { shortText ->
+            buffer.onEvent(
+                AccessibilityTextEvent(
+                    eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                    packageName = "com.whatsapp",
+                    text = shortText,
+                    isPassword = false
+                ),
+                trackingSession = session
+            )
+        }
+
+        delay(160L)
+        assertEquals(0, fakeDao.countPorJornada(shiftId))
+
+        // Evento de contraseña o sin jornada activa tampoco debe capturarse
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "ClaveSecreta123",
+                isPassword = true
+            ),
+            trackingSession = session
+        )
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "Texto fuera de jornada",
+                isPassword = false
+            ),
+            trackingSession = null
+        )
+
+        delay(160L)
+        assertEquals(0, fakeDao.countPorJornada(shiftId))
+
+        buffer.shutdown()
+    }
+
+    @Test
+    fun testShutdownFlushesPendingBufferSafely() = runBlocking {
+        val clock = AtomicLong(1_700_000_400_000L)
+        val buffer = createTestBuffer(debounceDelayMs = 10_000L, timeProvider = { clock.getAndIncrement() })
+        val session = TrackingSession(shiftId = shiftId, vendedorId = sellerId)
+
+        buffer.onEvent(
+            AccessibilityTextEvent(
+                eventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                packageName = "com.whatsapp",
+                text = "Mensaje pendiente antes de destruir el servicio",
+                isPassword = false
+            ),
+            trackingSession = session
+        )
+
+        assertEquals(0, fakeDao.countPorJornada(shiftId))
+        buffer.shutdown()
+
+        awaitCondition { fakeDao.countPorJornada(shiftId) == 1 }
+        val saved = fakeDao.getInteraccionesPorJornada(shiftId)
+        assertEquals("Mensaje pendiente antes de destruir el servicio", saved.single().capturedText)
+    }
+
+    private fun createTestBuffer(
+        debounceDelayMs: Long = 150L,
+        timeProvider: () -> Long = { System.currentTimeMillis() }
+    ): TextInteractionBuffer {
+        return TextInteractionBuffer(
+            repository = repository,
+            ioDispatcher = Dispatchers.Default,
+            debounceDelayMs = debounceDelayMs,
+            timeProvider = timeProvider,
+            appLabelResolver = { pkg ->
+                when (pkg) {
+                    "com.whatsapp" -> "WhatsApp"
+                    "com.google.android.apps.messaging" -> "Mensajes"
+                    "com.android.chrome" -> "Chrome"
+                    else -> pkg
+                }
+            },
+            ownPackageProvider = { "com.empresa.routrack" }
+        )
+    }
+
+    private suspend fun awaitCondition(timeoutMs: Long = 2_000L, condition: suspend () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return
+            delay(15L)
+        }
+        assertTrue("La condición no se cumplió dentro de ${timeoutMs}ms", condition())
     }
 
     // --- Fake DAO en memoria para pruebas aisladas ---
