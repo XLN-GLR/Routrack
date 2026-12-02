@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Compass,
   LayoutDashboard,
   Radio,
   Route,
@@ -108,14 +107,64 @@ export function Sidebar({
         } w-64 max-w-[85vw]`}
       >
         {/* Cabecera del Sidebar */}
-        <div className="flex h-16 items-center justify-between border-b border-slate-800 px-4">
+        <div
+          className={`relative flex h-16 items-center border-b border-slate-800 ${
+            isCollapsed ? "lg:justify-center lg:px-2 justify-between px-4" : "justify-between px-4"
+          }`}
+        >
           <Link
             href="/"
             className="flex items-center gap-3 overflow-hidden"
             onClick={onCloseMobile}
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-900/30">
-              <Compass className="h-6 w-6" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-md shadow-blue-950/50">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 108 108"
+                fill="none"
+                className="h-10 w-10 rounded-xl"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient
+                    id="sidebar-routrack-bg"
+                    x1="0"
+                    y1="0"
+                    x2="108"
+                    y2="108"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#0F172A" />
+                    <stop offset="100%" stopColor="#1E3A8A" />
+                  </linearGradient>
+                </defs>
+                <rect x="2" y="2" width="104" height="104" rx="24" fill="url(#sidebar-routrack-bg)" />
+                <rect
+                  x="2.75"
+                  y="2.75"
+                  width="102.5"
+                  height="102.5"
+                  rx="23.25"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.16"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M 54 24 A 20.5 20.5 0 0 1 74.5 44.5 C 74.5 59 59 73 54 83 C 49 73 33.5 59 33.5 44.5 A 20.5 20.5 0 0 1 54 24 Z"
+                  fill="#FFFFFF"
+                />
+                <circle cx="54" cy="44.5" r="12.5" fill="#0F172A" />
+                <path
+                  d="M 45.5 50.5 L 51.5 44.5 L 55.5 47.5 L 61.5 39.5"
+                  stroke="#FFFFFF"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx="45.5" cy="50.5" r="2.2" fill="#FFFFFF" />
+                <circle cx="61.5" cy="39.5" r="5" fill="#FFFFFF" />
+                <circle cx="61.5" cy="39.5" r="3.6" fill="#10B981" />
+              </svg>
             </div>
             {!isCollapsed && (
               <div className="flex flex-col">
@@ -139,15 +188,19 @@ export function Sidebar({
             <X className="h-5 w-5" />
           </button>
 
-          {/* Botón colapsar en escritorio */}
+          {/* Botón colapsar/expandir en escritorio */}
           <button
             type="button"
-            className="hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:flex"
+            className={
+              isCollapsed
+                ? "hidden lg:flex lg:absolute lg:-right-3 lg:top-5 lg:z-10 lg:h-6 lg:w-6 lg:items-center lg:justify-center lg:rounded-full lg:border lg:border-slate-700 lg:bg-slate-900 lg:text-slate-300 lg:shadow-md hover:lg:bg-slate-800 hover:lg:text-white"
+                : "hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:flex"
+            }
             onClick={onToggleCollapse}
             aria-label={isCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
           >
             {isCollapsed ? (
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-3.5 w-3.5" />
             ) : (
               <ChevronLeft className="h-4 w-4" />
             )}
