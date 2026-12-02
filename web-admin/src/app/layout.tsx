@@ -4,6 +4,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "ROUTRACK — Panel Administrativo y Supervisión Operativa",
   description: "Plataforma B2B de rastreo geográfico, supervisión de rutas y auditoría inmutable",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+  },
 };
 
 export default function RootLayout({

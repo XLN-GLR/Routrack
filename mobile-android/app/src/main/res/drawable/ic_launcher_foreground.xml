@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Pin de ubicación geoespacial estilizado (zona segura central 24..84) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,24 A20.5,20.5 0 0,1 74.5,44.5 C74.5,59 59,73 54,83 C49,73 33.5,59 33.5,44.5 A20.5,20.5 0 0,1 54,24 Z" />
+
+    <!-- Cavidad interior para el trazo de ruta -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M54,32 A12.5,12.5 0 1,0 54,57 A12.5,12.5 0 1,0 54,32 Z" />
+
+    <!-- Ruta ascendente -->
+    <path
+        android:pathData="M45.5,50.5 L51.5,44.5 L55.5,47.5 L61.5,39.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Nodo inicial -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M45.5,48.3 A2.2,2.2 0 1,0 45.5,52.7 A2.2,2.2 0 1,0 45.5,48.3 Z" />
+
+    <!-- Anillo blanco sutil del nodo GPS activo -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M61.5,34.5 A5,5 0 1,0 61.5,44.5 A5,5 0 1,0 61.5,34.5 Z" />
+
+    <!-- Nodo GPS activo verde esmeralda -->
+    <path
+        android:fillColor="#FF10B981"
+        android:pathData="M61.5,35.9 A3.6,3.6 0 1,0 61.5,43.1 A3.6,3.6 0 1,0 61.5,35.9 Z" />
+</vector>
