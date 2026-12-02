@@ -25,6 +25,11 @@ import {
   generateShiftsCsv,
   downloadCsvFile,
 } from "@/lib/export/exportCsv";
+import {
+  buildXlsxFileName,
+  generateShiftsXlsx,
+  downloadXlsxFile,
+} from "@/lib/export/exportXlsx";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import { parsePostgisPoint, haversineDistance, LatLngPair } from "@/lib/geo/spatial";
 import { TextInteractionsTable } from "@/components/audit/TextInteractionsTable";
@@ -573,6 +578,22 @@ export default function ReportsPage() {
     };
   }, [filteredRows]);
 
+  // Manejador de exportación nativa a Excel (.xlsx)
+  const handleExportXlsx = () => {
+    if (filteredRows.length === 0) return;
+
+    setIsExporting(true);
+    const fileName = buildXlsxFileName(selectedDate);
+    const xlsxBytes = generateShiftsXlsx(filteredRows);
+    const success = downloadXlsxFile(xlsxBytes, fileName);
+
+    if (success) {
+      setExportNotice(`Descargado con éxito: ${fileName}`);
+      setTimeout(() => setExportNotice(null), 4000);
+    }
+    setIsExporting(false);
+  };
+
   // Manejador de exportación formal a CSV (Criterio 1 y Criterio 2)
   const handleExportCsv = () => {
     if (filteredRows.length === 0) return;
@@ -608,20 +629,32 @@ export default function ReportsPage() {
             Reportes de Jornada y Desempeño
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Totalización de horas efectivas, kilometraje acumulado, cobertura de visitas y exportación compatible con Excel (.csv).
+            Totalización de horas efectivas, kilometraje acumulado, cobertura de visitas y exportación compatible con Excel y Google Sheets (.xlsx / .csv).
           </p>
         </div>
 
-        {/* Botón Primario de Descarga CSV (Criterio 1 y Criterio 2) */}
-        <button
-          onClick={handleExportCsv}
-          disabled={filteredRows.length === 0 || isExporting}
-          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          title="Exportación compatible con Excel (.csv)"
-        >
-          <Download className="h-4 w-4" />
-          <span>Exportar CSV (Excel)</span>
-        </button>
+        {/* Botones de Descarga (.xlsx primario y .csv secundario) */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={handleExportXlsx}
+            disabled={filteredRows.length === 0 || isExporting}
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Exportación nativa compatible con Microsoft Excel y Google Sheets (.xlsx)"
+          >
+            <Download className="h-4 w-4" />
+            <span>Exportar Excel (.xlsx)</span>
+          </button>
+
+          <button
+            onClick={handleExportCsv}
+            disabled={filteredRows.length === 0 || isExporting}
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Exportación en texto plano separado por comas (.csv)"
+          >
+            <FileText className="h-3.5 w-3.5 text-slate-500" />
+            <span>CSV</span>
+          </button>
+        </div>
       </div>
 
       {/* Notificación flotante de descarga exitosa */}

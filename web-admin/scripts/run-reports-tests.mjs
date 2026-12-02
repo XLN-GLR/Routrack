@@ -199,6 +199,92 @@ assert(
 );
 
 // -----------------------------------------------------------------------------
+// BLOQUE 6: EXPORTACIÓN NATIVA EXCEL (.XLSX) OOXML SIN DEPENDENCIAS
+// -----------------------------------------------------------------------------
+console.log("\n[GRUPO 6] Exportación Nativa Excel (.xlsx) OOXML:");
+
+const exportXlsxPath = path.join(projectRoot, "web-admin/src/lib/export/exportXlsx.ts");
+assert(fs.existsSync(exportXlsxPath), "Prueba 18: Módulo src/lib/export/exportXlsx.ts existe");
+
+const { buildXlsxFileName, generateShiftsXlsx, downloadXlsxFile } = await import(
+  "../src/lib/export/exportXlsx.ts"
+);
+
+assert(
+  typeof buildXlsxFileName === "function" &&
+    typeof generateShiftsXlsx === "function" &&
+    typeof downloadXlsxFile === "function",
+  "Prueba 19: exportXlsx.ts exporta buildXlsxFileName, generateShiftsXlsx y downloadXlsxFile"
+);
+
+assert(
+  buildXlsxFileName("2026-11-10") === "reporte-jornadas-2026-11-10.xlsx",
+  "Prueba 20: buildXlsxFileName genera 'reporte-jornadas-YYYY-MM-DD.xlsx'"
+);
+
+const xlsxBytes = generateShiftsXlsx(testRows);
+const hasZipHeader =
+  xlsxBytes instanceof Uint8Array &&
+  xlsxBytes.length > 100 &&
+  xlsxBytes[0] === 0x50 &&
+  xlsxBytes[1] === 0x4b &&
+  xlsxBytes[2] === 0x03 &&
+  xlsxBytes[3] === 0x04;
+
+assert(
+  hasZipHeader,
+  "Prueba 21: generateShiftsXlsx genera un Uint8Array con cabecera ZIP estándar PK\\x03\\x04"
+);
+
+const eocdOffset = xlsxBytes.length - 22;
+const hasEocd =
+  eocdOffset > 0 &&
+  xlsxBytes[eocdOffset] === 0x50 &&
+  xlsxBytes[eocdOffset + 1] === 0x4b &&
+  xlsxBytes[eocdOffset + 2] === 0x05 &&
+  xlsxBytes[eocdOffset + 3] === 0x06;
+
+assert(
+  hasEocd,
+  "Prueba 22: El archivo .xlsx contiene el registro End of Central Directory (PK\\x05\\x06)"
+);
+
+const xlsxText = Buffer.from(xlsxBytes).toString("utf8");
+assert(
+  xlsxText.includes("[Content_Types].xml") &&
+    xlsxText.includes("_rels/.rels") &&
+    xlsxText.includes("xl/workbook.xml") &&
+    xlsxText.includes("xl/_rels/workbook.xml.rels") &&
+    xlsxText.includes("xl/styles.xml") &&
+    xlsxText.includes("xl/worksheets/sheet1.xml"),
+  "Prueba 23: El paquete ZIP contiene todas las partes OOXML mínimas requeridas"
+);
+
+assert(
+  xlsxText.includes("Jornada y Rendimiento") &&
+    xlsxText.includes("FF0F172A") &&
+    xlsxText.includes('formatCode="0.0"') &&
+    xlsxText.includes('formatCode="$#,##0.00"'),
+  "Prueba 24: xl/workbook.xml y xl/styles.xml definen la hoja, relleno #0F172A y formatos numéricos"
+);
+
+assert(
+  xlsxText.includes("Kilómetros Recorridos (km)") &&
+    xlsxText.includes("Monto Pactado ($ USD)") &&
+    xlsxText.includes("Ángel Núñez Peña") &&
+    xlsxText.includes("<v>35.5</v>") &&
+    xlsxText.includes("<v>1250.75</v>"),
+  "Prueba 25: sheet1.xml incluye encabezados en español, texto inlineStr y valores numéricos <v>"
+);
+
+assert(
+  reportsPageCode.includes("handleExportXlsx") &&
+    reportsPageCode.includes("Exportar Excel (.xlsx)") &&
+    reportsPageCode.includes("handleExportCsv"),
+  "Prueba 26: reports/page.tsx integra el botón primario 'Exportar Excel (.xlsx)' y conserva CSV"
+);
+
+// -----------------------------------------------------------------------------
 // RESUMEN FINAL
 // -----------------------------------------------------------------------------
 console.log("\n================================================================================");
