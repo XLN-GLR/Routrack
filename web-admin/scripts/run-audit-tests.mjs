@@ -66,9 +66,10 @@ assert(
 assert(
   typesCode.includes("formatSeverityBadge") &&
     typesCode.includes("bg-red-50 text-red-700") &&
-    typesCode.includes("bg-amber-50 text-amber-800") &&
+    typesCode.includes("bg-amber-100/80 text-amber-900 border-amber-300") &&
+    typesCode.includes("bg-amber-600 shrink-0") &&
     typesCode.includes("bg-blue-50 text-blue-700"),
-  "Prueba 6: formatSeverityBadge asocia clases cromáticas según docs/DESIGN.md"
+  "Prueba 6: formatSeverityBadge asocia clases cromáticas y contraste de punto según docs/DESIGN.md"
 );
 
 // Renderizado de badges semánticos en AuditLogTable
@@ -160,11 +161,15 @@ assert(
   "Prueba 15 (Criterio 1): Estado Vacío educa al usuario y permite restablecer filtros"
 );
 
-// 4. Estado Adaptativo (Responsive Design)
+// 4. Estado Adaptativo (Responsive Design, filtro fecha actual, badges alineados)
 assert(
   tableCode.includes("overflow-x-auto") &&
+    tableCode.includes("md:hidden") &&
+    tableCode.includes("hidden md:block") &&
+    tableCode.includes("min-w-[108px] justify-center") &&
+    tableCode.includes("getLocalTodayYYYYMMDD") &&
     pageCode.includes("grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"),
-  "Prueba 16 (Criterio 1): Interfaz completamente adaptativa y responsive para móvil y escritorio"
+  "Prueba 16 (Criterio 1): Interfaz adaptativa (tarjetas móvil + tabla compacta escritorio), filtro fecha actual y badges alineados"
 );
 
 // -----------------------------------------------------------------------------
@@ -172,39 +177,89 @@ assert(
 // -----------------------------------------------------------------------------
 console.log("\n[GRUPO 5] Evaluación Dinámica del Algoritmo Criptográfico:");
 
-// Simulación de función de verificación en Node.js
+// Simulación de función de verificación agrupada por usuario_id en Node.js
+const SEED_EVENT_TYPES = new Set([
+  "JORNADA_INICIADA",
+  "SHIFT_OPENED",
+  "SERVICE_STARTED",
+]);
+
 function testVerifyChain(records) {
-  if (!records || records.length === 0) return { isIntact: true, brokenIndices: [] };
+  if (!records || records.length === 0) return { isIntact: true, brokenIndices: [], brokenIds: [] };
+
+  const grouped = new Map();
+  for (const rec of records) {
+    const key = rec.usuario_id ? String(rec.usuario_id) : "SYSTEM";
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(rec);
+  }
+
+  const brokenIdSet = new Set();
+  for (const group of grouped.values()) {
+    group.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    for (let i = 0; i < group.length; i++) {
+      const curr = group[i];
+      const hmacClean = (curr.hmac_hash || "").trim().toLowerCase();
+      const prevClean = (curr.previous_hash || "").trim().toLowerCase();
+      const isEmptyOrZero = prevClean.length === 0 || /^0+$/.test(prevClean);
+      const isSeedType = SEED_EVENT_TYPES.has((curr.tipo_evento || "").trim().toUpperCase());
+
+      if (i === 0) {
+        curr.chain_link_status = "SEED";
+        continue;
+      }
+
+      const prev = group[i - 1];
+      const expectedClean = (prev.hmac_hash || "").trim().toLowerCase();
+      const links = prevClean.length > 0 && expectedClean.length > 0 && prevClean === expectedClean;
+
+      if (links && hmacClean.length > 0) {
+        curr.chain_link_status = "VALID";
+      } else if (isEmptyOrZero || isSeedType) {
+        curr.chain_link_status = "SEED";
+      } else {
+        curr.chain_link_status = "BROKEN";
+        brokenIdSet.add(curr.id);
+      }
+    }
+  }
+
   const sorted = [...records].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
   );
   const brokenIndices = [];
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1];
-    const curr = sorted[i];
-    if (curr.previous_hash.trim().toLowerCase() !== prev.hmac_hash.trim().toLowerCase()) {
+  const brokenIds = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (brokenIdSet.has(sorted[i].id)) {
       brokenIndices.push(i);
+      brokenIds.push(sorted[i].id);
     }
   }
-  return { isIntact: brokenIndices.length === 0, brokenIndices };
+  return { isIntact: brokenIndices.length === 0, brokenIndices, brokenIds };
 }
 
 // Caso 1: Cadena íntegra
 const validChain = [
   {
     id: 1,
+    usuario_id: "vend-1",
+    tipo_evento: "JORNADA_INICIADA",
     created_at: "2026-11-09T08:00:00Z",
     previous_hash: "SEED-INIT-01",
     hmac_hash: "hash_01_aaaabbbbccccdddd",
   },
   {
     id: 2,
+    usuario_id: "vend-1",
+    tipo_evento: "GPS_DISABLED",
     created_at: "2026-11-09T08:30:00Z",
     previous_hash: "hash_01_aaaabbbbccccdddd",
     hmac_hash: "hash_02_1111222233334444",
   },
   {
     id: 3,
+    usuario_id: "vend-1",
+    tipo_evento: "JORNADA_FINALIZADA",
     created_at: "2026-11-09T09:00:00Z",
     previous_hash: "hash_02_1111222233334444",
     hmac_hash: "hash_03_5555666677778888",
@@ -214,22 +269,28 @@ const validChain = [
 const validResult = testVerifyChain(validChain);
 assert(validResult.isIntact === true, "Prueba 17: Cadena íntegra de 3 eslabones consecutivos es validada al 100%");
 
-// Caso 2: Cadena con adulteración en el eslabón 3
+// Caso 2: Cadena con adulteración en el eslabón 3 del mismo vendedor
 const tamperedChain = [
   {
     id: 1,
+    usuario_id: "vend-1",
+    tipo_evento: "JORNADA_INICIADA",
     created_at: "2026-11-09T08:00:00Z",
     previous_hash: "SEED-INIT-01",
     hmac_hash: "hash_01_aaaabbbbccccdddd",
   },
   {
     id: 2,
+    usuario_id: "vend-1",
+    tipo_evento: "GPS_DISABLED",
     created_at: "2026-11-09T08:30:00Z",
     previous_hash: "hash_01_aaaabbbbccccdddd",
     hmac_hash: "hash_02_1111222233334444",
   },
   {
     id: 3,
+    usuario_id: "vend-1",
+    tipo_evento: "SIGNAL_LOST",
     created_at: "2026-11-09T09:00:00Z",
     previous_hash: "hash_CORRUPTO_INCORRECTO",
     hmac_hash: "hash_03_5555666677778888",
@@ -240,6 +301,83 @@ const tamperedResult = testVerifyChain(tamperedChain);
 assert(
   tamperedResult.isIntact === false && tamperedResult.brokenIndices.includes(2),
   "Prueba 18: Adulteración en previous_hash invalida la cadena e identifica el índice exacto de ruptura"
+);
+
+// Caso 3: Eventos intercalados de 2 vendedores distintos + reinicio de jornada sin falsas anomalías
+const multiVendorInterleaved = [
+  {
+    id: 101,
+    usuario_id: "vend-A",
+    tipo_evento: "JORNADA_INICIADA",
+    created_at: "2026-11-09T08:00:00Z",
+    previous_hash: "000000000000",
+    hmac_hash: "hash_A1",
+  },
+  {
+    id: 201,
+    usuario_id: "vend-B",
+    tipo_evento: "SHIFT_OPENED",
+    created_at: "2026-11-09T08:05:00Z",
+    previous_hash: "",
+    hmac_hash: "hash_B1",
+  },
+  {
+    id: 102,
+    usuario_id: "vend-A",
+    tipo_evento: "GPS_DISABLED",
+    created_at: "2026-11-09T08:10:00Z",
+    previous_hash: "hash_A1",
+    hmac_hash: "hash_A2",
+  },
+  {
+    id: 202,
+    usuario_id: "vend-B",
+    tipo_evento: "SIGNAL_LOST",
+    created_at: "2026-11-09T08:15:00Z",
+    previous_hash: "hash_B1",
+    hmac_hash: "hash_B2",
+  },
+  {
+    id: 103,
+    usuario_id: "vend-A",
+    tipo_evento: "SERVICE_STARTED",
+    created_at: "2026-11-09T10:00:00Z",
+    previous_hash: "nueva_semilla_reinicio",
+    hmac_hash: "hash_A3",
+  },
+];
+
+const multiVendorResult = testVerifyChain(multiVendorInterleaved);
+assert(
+  multiVendorResult.isIntact === true &&
+    multiVendorInterleaved[4].chain_link_status === "SEED",
+  "Prueba 19: Eventos intercalados de 2 vendedores y reinicio de servicio no generan falsas anomalías"
+);
+
+// Caso 4: Ruptura real por falta de hmac_hash en secuencia continua del mismo vendedor
+const missingHmacChain = [
+  {
+    id: 301,
+    usuario_id: "vend-C",
+    tipo_evento: "JORNADA_INICIADA",
+    created_at: "2026-11-09T08:00:00Z",
+    previous_hash: "",
+    hmac_hash: "hash_C1",
+  },
+  {
+    id: 302,
+    usuario_id: "vend-C",
+    tipo_evento: "MOCK_LOCATION_DETECTED",
+    created_at: "2026-11-09T08:20:00Z",
+    previous_hash: "hash_C1",
+    hmac_hash: "",
+  },
+];
+
+const missingHmacResult = testVerifyChain(missingHmacChain);
+assert(
+  missingHmacResult.isIntact === false && missingHmacResult.brokenIds.includes(302),
+  "Prueba 20: Falta de hmac_hash en secuencia continua del mismo vendedor se marca como BROKEN"
 );
 
 // -----------------------------------------------------------------------------

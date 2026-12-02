@@ -16,7 +16,7 @@ import {
   AuditFilters,
   formatSeverityBadge,
   formatEventTypeLabel,
-  formatAuditTimestamp,
+  formatCompactAuditTimestamp,
   formatMetadataSummary,
   formatMetadataForHuman,
 } from "@/types/audit";
@@ -28,18 +28,35 @@ interface AuditLogTableProps {
   vendedoresList?: { id: string; nombre: string }[];
 }
 
+function getLocalTodayYYYYMMDD(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function toLocalYYYYMMDD(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate.slice(0, 10);
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function AuditLogTable({
   records,
   onResetFilters,
   vendedoresList = [],
 }: AuditLogTableProps) {
-  const [filters, setFilters] = useState<AuditFilters>({
+  const [filters, setFilters] = useState<AuditFilters>(() => ({
     vendedorId: "TODOS",
     tipoEvento: "TODOS",
     severidad: "TODAS",
-    fecha: "",
+    fecha: getLocalTodayYYYYMMDD(),
     busqueda: "",
-  });
+  }));
 
   const [selectedEvent, setSelectedEvent] = useState<AuditLogRecord | null>(
     null
@@ -72,9 +89,9 @@ export function AuditLogTable({
         return false;
       }
 
-      // Filtro por fecha (YYYY-MM-DD)
+      // Filtro por fecha (YYYY-MM-DD en zona horaria local)
       if (filters.fecha) {
-        const recordDate = rec.created_at.slice(0, 10);
+        const recordDate = toLocalYYYYMMDD(rec.created_at);
         if (recordDate !== filters.fecha) return false;
       }
 
@@ -116,14 +133,17 @@ export function AuditLogTable({
     const summary = formatMetadataSummary(meta);
     if (summary === "Sin detalles adicionales") {
       return (
-        <span className="text-slate-400 italic text-[11px]">
+        <span className="text-slate-400 italic text-[11px] max-w-[180px] truncate block">
           {summary}
         </span>
       );
     }
 
     return (
-      <span className="text-[11px] text-slate-700 truncate max-w-[240px] inline-block">
+      <span
+        className="text-[11px] text-slate-700 max-w-[180px] truncate block"
+        title={summary}
+      >
         {summary}
       </span>
     );
@@ -218,7 +238,7 @@ export function AuditLogTable({
               </select>
             </div>
 
-            {/* Selector de Fecha */}
+            {/* Selector de Fecha con acceso rápido Hoy / Todas */}
             <div className="flex items-center gap-1.5">
               <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
               <input
@@ -230,6 +250,23 @@ export function AuditLogTable({
                 aria-label="Filtrar por Fecha"
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
               />
+              <button
+                type="button"
+                onClick={() =>
+                  setFilters({
+                    ...filters,
+                    fecha: filters.fecha ? "" : getLocalTodayYYYYMMDD(),
+                  })
+                }
+                title={
+                  filters.fecha
+                    ? "Mostrar todo el historial sin filtro de fecha"
+                    : "Filtrar por la fecha de hoy"
+                }
+                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors shrink-0"
+              >
+                {filters.fecha ? "Todas" : "Hoy"}
+              </button>
             </div>
           </div>
 
@@ -274,102 +311,176 @@ export function AuditLogTable({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                  <th className="py-3 px-4">Fecha / Hora</th>
-                  <th className="py-3 px-4">Asesor</th>
-                  <th className="py-3 px-4">Tipo de Evento</th>
-                  <th className="py-3 px-4">Nivel</th>
-                  <th className="py-3 px-4">Detalles</th>
-                  <th className="py-3 px-4 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
-                {filteredRecords.map((rec) => {
-                  const severityConfig = formatSeverityBadge(rec.severidad);
-                  const typeConfig = formatEventTypeLabel(rec.tipo_evento);
-                  const hasAnomaly = rec.chain_link_status === "BROKEN";
+          <>
+            {/* Vista Móvil (< md): Tarjetas apiladas */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredRecords.map((rec) => {
+                const severityConfig = formatSeverityBadge(rec.severidad);
+                const typeConfig = formatEventTypeLabel(rec.tipo_evento);
+                const hasAnomaly = rec.chain_link_status === "BROKEN";
+                const summary = formatMetadataSummary(rec.metadatos);
 
-                  return (
-                    <tr
-                      key={rec.id}
-                      onClick={() => setSelectedEvent(rec)}
-                      className="hover:bg-slate-50/80 cursor-pointer transition-colors"
-                    >
-                      {/* Fecha / Hora */}
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-800 font-medium">
-                        {formatAuditTimestamp(rec.created_at)}
-                      </td>
-
-                      {/* Asesor */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 shrink-0">
-                            {(rec.vendedor_nombre || "S")[0].toUpperCase()}
-                          </div>
-                          <span className="text-slate-800 font-medium">
-                            {rec.vendedor_nombre || "Sistema"}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Tipo de Evento */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${typeConfig.badgeClass}`}
-                          >
-                            {typeConfig.label}
-                          </span>
-                          {hasAnomaly && (
-                            <span
-                              className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
-                              title="Se detectó una inconsistencia en este registro"
-                            >
-                              Anomalía
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Severidad Semántica */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                return (
+                  <div
+                    key={rec.id}
+                    onClick={() => setSelectedEvent(rec)}
+                    className="p-3.5 space-y-2.5 hover:bg-slate-50/80 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {formatCompactAuditTimestamp(rec.created_at)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 min-w-[108px] justify-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${severityConfig.badgeClass}`}
+                      >
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${severityConfig.badgeClass}`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${severityConfig.dotClass}`}
-                          />
-                          {severityConfig.label}
+                          className={`h-1.5 w-1.5 rounded-full ${severityConfig.dotClass}`}
+                        />
+                        {severityConfig.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 shrink-0">
+                          {(rec.vendedor_nombre || "S")[0].toUpperCase()}
+                        </div>
+                        <span className="text-xs font-semibold text-slate-800 truncate">
+                          {rec.vendedor_nombre || "Sistema"}
                         </span>
-                      </td>
-
-                      {/* Detalles en lenguaje humano */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {renderMetadataSnippet(rec.metadatos)}
-                      </td>
-
-                      {/* Acción */}
-                      <td className="py-3 px-4 whitespace-nowrap text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedEvent(rec);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
+                      </div>
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${typeConfig.badgeClass}`}
                         >
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>Ver detalle</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {typeConfig.label}
+                        </span>
+                        {hasAnomaly && (
+                          <span
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
+                            title="Se detectó una inconsistencia en este registro"
+                          >
+                            Anomalía
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <p className="text-[11px] text-slate-600 truncate">
+                        {summary}
+                      </p>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 shrink-0">
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Ver</span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Vista Escritorio (>= md): Tabla compacta sin scroll horizontal */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                    <th className="py-2.5 px-3">Fecha / Hora</th>
+                    <th className="py-2.5 px-3">Asesor</th>
+                    <th className="py-2.5 px-3">Tipo de Evento</th>
+                    <th className="py-2.5 px-3">Nivel</th>
+                    <th className="py-2.5 px-3">Detalles</th>
+                    <th className="py-2.5 px-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filteredRecords.map((rec) => {
+                    const severityConfig = formatSeverityBadge(rec.severidad);
+                    const typeConfig = formatEventTypeLabel(rec.tipo_evento);
+                    const hasAnomaly = rec.chain_link_status === "BROKEN";
+
+                    return (
+                      <tr
+                        key={rec.id}
+                        onClick={() => setSelectedEvent(rec)}
+                        className="hover:bg-slate-50/80 cursor-pointer transition-colors"
+                      >
+                        {/* Fecha / Hora */}
+                        <td className="py-2.5 px-3 whitespace-nowrap text-slate-800 font-medium">
+                          {formatCompactAuditTimestamp(rec.created_at)}
+                        </td>
+
+                        {/* Asesor */}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 shrink-0">
+                              {(rec.vendedor_nombre || "S")[0].toUpperCase()}
+                            </div>
+                            <span
+                              className="text-slate-800 font-medium max-w-[140px] truncate inline-block"
+                              title={rec.vendedor_nombre || "Sistema"}
+                            >
+                              {rec.vendedor_nombre || "Sistema"}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Tipo de Evento */}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${typeConfig.badgeClass}`}
+                            >
+                              {typeConfig.label}
+                            </span>
+                            {hasAnomaly && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
+                                title="Se detectó una inconsistencia en este registro"
+                              >
+                                Anomalía
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Severidad Semántica */}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 min-w-[108px] justify-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${severityConfig.badgeClass}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${severityConfig.dotClass}`}
+                            />
+                            {severityConfig.label}
+                          </span>
+                        </td>
+
+                        {/* Detalles en lenguaje humano */}
+                        <td className="py-2.5 px-3 max-w-[180px]">
+                          {renderMetadataSnippet(rec.metadatos)}
+                        </td>
+
+                        {/* Acción */}
+                        <td className="py-2.5 px-3 whitespace-nowrap text-right">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedEvent(rec);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Ver detalle</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

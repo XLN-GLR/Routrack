@@ -87,14 +87,14 @@ export function formatSeverityBadge(severity: AuditSeverity): {
       return {
         label: "Crítico",
         badgeClass: "bg-red-50 text-red-700 border-red-200",
-        dotClass: "bg-red-600",
+        dotClass: "bg-red-600 shrink-0",
         borderClass: "border-l-4 border-red-600",
       };
     case "WARNING":
       return {
         label: "Advertencia",
-        badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
-        dotClass: "bg-amber-500",
+        badgeClass: "bg-amber-100/80 text-amber-900 border-amber-300",
+        dotClass: "bg-amber-600 shrink-0",
         borderClass: "border-l-4 border-amber-500",
       };
     case "INFO":
@@ -102,7 +102,7 @@ export function formatSeverityBadge(severity: AuditSeverity): {
       return {
         label: "Informativo",
         badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-        dotClass: "bg-blue-600",
+        dotClass: "bg-blue-600 shrink-0",
         borderClass: "border-l-4 border-blue-600",
       };
   }
@@ -614,11 +614,36 @@ export function formatAuditTimestamp(isoDate: string): string {
 }
 
 /**
- * Validador de continuidad de la cadena criptográfica HMAC (Hash Chaining).
+ * Formatea fechas ISO a formato local compacto sin año redundante (ej. "09 nov, 14:32").
+ */
+export function formatCompactAuditTimestamp(isoDate: string): string {
+  try {
+    const date = new Date(isoDate);
+    if (isNaN(date.getTime())) return isoDate;
+    return new Intl.DateTimeFormat("es-EC", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  } catch {
+    return isoDate;
+  }
+}
+
+const CHAIN_SEED_EVENT_TYPES = new Set([
+  "JORNADA_INICIADA",
+  "SHIFT_OPENED",
+  "SERVICE_STARTED",
+]);
+
+/**
+ * Validador de continuidad de la cadena criptográfica HMAC (Hash Chaining) por asesor.
  *
- * Examina una secuencia de eventos de auditoría y comprueba que para cada evento n >= 1
- * (ordenados cronológicamente por created_at), su previous_hash coincida de manera exacta
- * con el hmac_hash del evento anterior n - 1.
+ * Agrupa los eventos por `usuario_id` ("SYSTEM" si es null) y los ordena cronológicamente
+ * dentro de cada grupo para evitar falsas anomalías cuando se intercalan eventos de
+ * múltiples asesores o nuevas jornadas/servicios.
  */
 export function verifyChainContinuity(records: AuditLogRecord[]): AuditIntegritySummary {
   if (!records || records.length === 0) {
@@ -635,42 +660,76 @@ export function verifyChainContinuity(records: AuditLogRecord[]): AuditIntegrity
     };
   }
 
-  // Ordenar cronológicamente para evaluar la secuencia natural de emisión
+  let infoCount = 0;
+  let warnCount = 0;
+  let critCount = 0;
+
+  // Agrupar por usuario_id ("SYSTEM" si usuario_id es null)
+  const groupedByUser = new Map<string, AuditLogRecord[]>();
+  for (const rec of records) {
+    if (rec.severidad === "CRITICAL") critCount++;
+    else if (rec.severidad === "WARNING") warnCount++;
+    else infoCount++;
+
+    const groupKey = rec.usuario_id ? String(rec.usuario_id) : "SYSTEM";
+    const bucket = groupedByUser.get(groupKey);
+    if (bucket) {
+      bucket.push(rec);
+    } else {
+      groupedByUser.set(groupKey, [rec]);
+    }
+  }
+
+  const brokenIdSet = new Set<string | number>();
+
+  for (const group of groupedByUser.values()) {
+    group.sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+
+    for (let i = 0; i < group.length; i++) {
+      const current = group[i];
+      const hmacClean = (current.hmac_hash || "").trim().toLowerCase();
+      const prevClean = (current.previous_hash || "").trim().toLowerCase();
+      const isEmptyOrZeroPrev = prevClean.length === 0 || /^0+$/.test(prevClean);
+      const isSeedEventType = CHAIN_SEED_EVENT_TYPES.has(
+        (current.tipo_evento || "").trim().toUpperCase()
+      );
+
+      if (i === 0) {
+        current.chain_link_status = "SEED";
+        continue;
+      }
+
+      const previous = group[i - 1];
+      const expectedClean = (previous.hmac_hash || "").trim().toLowerCase();
+      const linksWithPrevious =
+        prevClean.length > 0 &&
+        expectedClean.length > 0 &&
+        prevClean === expectedClean;
+
+      if (linksWithPrevious && hmacClean.length > 0) {
+        current.chain_link_status = "VALID";
+      } else if (isEmptyOrZeroPrev || isSeedEventType) {
+        current.chain_link_status = "SEED";
+      } else {
+        current.chain_link_status = "BROKEN";
+        brokenIdSet.add(current.id);
+      }
+    }
+  }
+
+  // Ordenar cronológicamente global para índices consistentes y último hash verificado
   const chronological = [...records].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
   );
 
-  let infoCount = 0;
-  let warnCount = 0;
-  let critCount = 0;
   const brokenIndices: number[] = [];
   const brokenRecordIds: (string | number)[] = [];
-
   for (let i = 0; i < chronological.length; i++) {
-    const current = chronological[i];
-
-    if (current.severidad === "CRITICAL") critCount++;
-    else if (current.severidad === "WARNING") warnCount++;
-    else infoCount++;
-
-    if (i === 0) {
-      current.chain_link_status = "SEED";
-      continue;
-    }
-
-    const previous = chronological[i - 1];
-    const prevClean = (current.previous_hash || "").trim().toLowerCase();
-    const expectedClean = (previous.hmac_hash || "").trim().toLowerCase();
-
-    // El enlace es válido si el previous_hash del evento actual coincide exactamente con el hmac_hash del anterior
-    const isValidLink = prevClean === expectedClean && prevClean.length > 0;
-
-    if (isValidLink) {
-      current.chain_link_status = "VALID";
-    } else {
-      current.chain_link_status = "BROKEN";
+    if (brokenIdSet.has(chronological[i].id)) {
       brokenIndices.push(i);
-      brokenRecordIds.push(current.id);
+      brokenRecordIds.push(chronological[i].id);
     }
   }
 
