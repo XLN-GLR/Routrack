@@ -452,7 +452,7 @@ export default function ClientsPage() {
             <MapPin className="h-4 w-4" />
             <span>Puntos de Venta y Geocercas</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Gestión y Georreferenciación de Clientes
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -463,7 +463,7 @@ export default function ClientsPage() {
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition"
         >
           <Plus className="h-4 w-4" />
           <span>Nuevo Cliente</span>
@@ -524,7 +524,7 @@ export default function ClientsPage() {
       {/* Barra de Filtros y Búsqueda */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
         {/* Buscador */}
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             type="text"
@@ -536,12 +536,12 @@ export default function ClientsPage() {
         </div>
 
         {/* Filtro por estado */}
-        <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as "ALL" | "ACTIVE" | "INACTIVE")}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+            className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
           >
             <option value="ALL">Todos los Estados ({clients.length})</option>
             <option value="ACTIVE">Solo Habilitados ({stats.activos})</option>
@@ -679,7 +679,7 @@ export default function ClientsPage() {
         </div>
 
         {/* Resumen inferior */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-xs text-slate-500">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-xs text-slate-500">
           <span>
             Mostrando <strong>{filteredClients.length}</strong> de <strong>{clients.length}</strong> clientes registrados
           </span>

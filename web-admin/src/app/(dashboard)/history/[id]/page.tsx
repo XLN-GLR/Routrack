@@ -410,17 +410,17 @@ export default function ShiftHistoryDetailPage() {
     <div className="space-y-6">
       {/* Navegación y Cabecera Dinámica de la Jornada */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/routes"
-            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors"
+            className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors shrink-0"
             title="Volver a Rutas e Histórico"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
                 Detalle Histórico de Jornada
               </h1>
               {shift && (
@@ -434,7 +434,7 @@ export default function ShiftHistoryDetailPage() {
             </div>
 
             {isLoading ? (
-              <div className="mt-2 h-4 w-72 rounded bg-slate-200 animate-pulse" />
+              <div className="mt-2 h-4 w-full max-w-xs rounded bg-slate-200 animate-pulse" />
             ) : shift ? (
               <p className="text-xs text-slate-500 mt-1 flex items-center gap-4 flex-wrap">
                 <span className="inline-flex items-center gap-1">
@@ -461,7 +461,7 @@ export default function ShiftHistoryDetailPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             onClick={loadShiftDetails}
             disabled={isLoading}

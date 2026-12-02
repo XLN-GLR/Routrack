@@ -105,7 +105,7 @@ export function Sidebar({
         } lg:translate-x-0 ${
           /* Escritorio Colapsable */
           isCollapsed ? "lg:w-20" : "lg:w-64"
-        } w-64`}
+        } w-64 max-w-[85vw]`}
       >
         {/* Cabecera del Sidebar */}
         <div className="flex h-16 items-center justify-between border-b border-slate-800 px-4">

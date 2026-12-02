@@ -467,14 +467,14 @@ export default function DashboardHomePage() {
   return (
     <div className="space-y-6">
       {/* Banner de Bienvenida y Estado */}
-      <section className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-850 to-slate-800 p-6 lg:p-8 text-white shadow-md">
+      <section className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-850 to-slate-800 p-4 sm:p-6 lg:p-8 text-white shadow-md">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-md bg-blue-600/30 px-3 py-1 text-xs font-semibold text-blue-300 border border-blue-500/30 mb-3">
               <Compass className="h-3.5 w-3.5 text-blue-400" />
               <span>SISTEMA DE SUPERVISIÓN Y AUDITORÍA OPERATIVA</span>
             </div>
-            <h1 className="text-2xl lg:text-3xl font-bold tracking-tight">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">
               Bienvenido, {user?.full_name || "Supervisor"}
             </h1>
             <p className="mt-2 text-sm text-slate-300 leading-relaxed">
@@ -484,15 +484,15 @@ export default function DashboardHomePage() {
           </div>
 
           {/* Barra de Filtro de Fecha y Actualización */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-white/10 p-2.5 rounded-xl backdrop-blur-sm border border-white/10">
-            <div className="flex items-center gap-1.5 px-2 text-xs text-slate-200">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-white/10 p-2.5 rounded-xl backdrop-blur-sm border border-white/10 w-full md:w-auto">
+            <div className="flex items-center gap-1.5 px-2 text-xs text-slate-200 min-w-0">
               <Calendar className="h-4 w-4 text-blue-400 shrink-0" />
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 aria-label="Seleccionar fecha de jornada"
-                className="bg-transparent text-white text-xs font-semibold focus:outline-hidden cursor-pointer"
+                className="bg-transparent text-white text-xs font-semibold focus:outline-hidden cursor-pointer w-full sm:w-auto min-w-0"
               />
             </div>
             <button
@@ -539,7 +539,7 @@ export default function DashboardHomePage() {
 
       {/* Módulos Principales de Navegación Rápida */}
       <section>
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
             <Activity className="h-5 w-5 text-blue-600" />
             Módulos de Supervisión Operativa

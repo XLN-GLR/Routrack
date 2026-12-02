@@ -386,7 +386,7 @@ export default function LiveMonitoringPage() {
             <Radio className="h-4 w-4 animate-pulse" />
             <span>Monitoreo Activo en Tiempo Real</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Supervisión Geográfica de Fuerza de Ventas
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -622,12 +622,12 @@ export default function LiveMonitoringPage() {
       </div>
 
       {/* 3. Área de Supervisión: Mapa Cartográfico + Panel Lateral */}
-      <div className="relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-[calc(100vh-275px)] min-h-[550px] flex flex-col md:flex-row">
+      <div className="relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-auto md:h-[calc(100vh-275px)] md:min-h-[550px] flex flex-col md:flex-row">
         {/* Contenedor del Mapa Leaflet */}
         <div
           className={`${
-            mobileView === "map" ? "flex-1" : "hidden md:block md:flex-1"
-          } relative h-full`}
+            mobileView === "map" ? "block md:flex-1" : "hidden md:block md:flex-1"
+          } relative h-[56vh] min-h-[360px] md:h-full w-full`}
         >
           <MapContainerWrapper
             className="w-full h-full min-h-[inherit]"
@@ -718,9 +718,9 @@ export default function LiveMonitoringPage() {
         <aside
           className={`${
             mobileView === "list"
-              ? "flex w-full h-full"
+              ? "flex w-full max-h-[65vh] min-h-[320px] md:max-h-none md:min-h-0 md:h-full"
               : isSidebarOpen
-              ? "hidden md:flex md:w-80 h-full"
+              ? "hidden md:flex md:w-80 md:h-full"
               : "hidden"
           } md:border-l border-slate-200 bg-white flex-col shrink-0 z-10 transition-all`}
         >

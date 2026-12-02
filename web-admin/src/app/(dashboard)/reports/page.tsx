@@ -197,10 +197,10 @@ function ReportsSkeletonLoader() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-2">
-          <div className="h-4 w-44 rounded-md bg-slate-200 animate-pulse" />
-          <div className="h-7 w-64 rounded-md bg-slate-200 animate-pulse" />
-          <div className="h-3.5 w-80 rounded-md bg-slate-200 animate-pulse" />
+        <div className="space-y-2 w-full sm:w-auto">
+          <div className="h-4 w-full max-w-[11rem] rounded-md bg-slate-200 animate-pulse" />
+          <div className="h-7 w-full max-w-[16rem] rounded-md bg-slate-200 animate-pulse" />
+          <div className="h-3.5 w-full max-w-xs rounded-md bg-slate-200 animate-pulse" />
         </div>
         <div className="h-9 w-36 rounded-lg bg-slate-200 animate-pulse" />
       </div>
@@ -604,7 +604,7 @@ export default function ReportsPage() {
             <FileText className="h-4 w-4" />
             <span>Consolidación y Exportación Formal</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Reportes de Jornada y Desempeño
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -616,7 +616,7 @@ export default function ReportsPage() {
         <button
           onClick={handleExportCsv}
           disabled={filteredRows.length === 0 || isExporting}
-          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           title="Exportación compatible con Excel (.csv)"
         >
           <Download className="h-4 w-4" />
@@ -633,8 +633,8 @@ export default function ReportsPage() {
       )}
 
       {/* Selector de Pestañas del Módulo */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6">
+      <div className="border-b border-slate-200 overflow-x-auto">
+        <nav className="flex space-x-6 min-w-max">
           <button
             onClick={() => setActiveReportTab("shifts")}
             className={`pb-3 px-1 text-xs font-semibold border-b-2 flex items-center gap-2 transition-colors ${
@@ -686,9 +686,9 @@ export default function ReportsPage() {
           {/* Barra de Filtros Interactivos */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-1 flex-wrap items-center gap-3">
+              <div className="flex flex-1 flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                 {/* Buscador predictivo */}
-                <div className="relative min-w-[200px] flex-1">
+                <div className="relative min-w-0 w-full sm:min-w-[200px] sm:flex-1">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
@@ -700,7 +700,7 @@ export default function ReportsPage() {
                 </div>
 
                 {/* Selector de Asesor */}
-                <div className="flex items-center gap-1.5 min-w-[170px]">
+                <div className="flex items-center gap-1.5 w-full sm:w-auto sm:min-w-[170px]">
                   <User className="h-4 w-4 text-slate-400 shrink-0" />
                   <select
                     value={selectedSeller}
@@ -718,14 +718,14 @@ export default function ReportsPage() {
                 </div>
 
                 {/* Selector de Fecha de Jornada */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 w-full sm:w-auto">
                   <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
                   <input
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
                     aria-label="Filtrar por Fecha de Jornada"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
+                    className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -836,7 +836,7 @@ export default function ReportsPage() {
 
               {/* Tabla de Vista Previa del Reporte */}
               <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       Vista Previa del Reporte a Exportar ({filteredRows.length} filas)

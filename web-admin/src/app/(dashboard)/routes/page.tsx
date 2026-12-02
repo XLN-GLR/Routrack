@@ -417,7 +417,7 @@ export default function RoutesHistoryPage() {
             <Route className="h-4 w-4" />
             <span>Trazabilidad Espacial y Auditoría de Rutas</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Histórico de Trayectorias y Desvíos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -426,9 +426,9 @@ export default function RoutesHistoryPage() {
         </div>
 
         {/* Controles de Selección */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
           {/* Selector de Vendedor */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400">
               <User className="h-3.5 w-3.5" />
             </div>
@@ -436,7 +436,7 @@ export default function RoutesHistoryPage() {
               value={selectedSellerId}
               onChange={(e) => setSelectedSellerId(e.target.value)}
               aria-label="Seleccionar vendedor"
-              className="rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
             >
               {sellerOptions.length === 0 ? (
                 <option value="">Sin vendedores activos</option>
@@ -451,7 +451,7 @@ export default function RoutesHistoryPage() {
           </div>
 
           {/* Selector de Fecha */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400">
               <Calendar className="h-3.5 w-3.5" />
             </div>
@@ -460,13 +460,13 @@ export default function RoutesHistoryPage() {
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
               aria-label="Seleccionar fecha de ruta"
-              className="rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs font-semibold text-slate-700 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
             />
           </div>
 
           {/* Selector de Turno (cuando hubo más de una jornada en la misma fecha) */}
           {dayShifts.length > 1 && (
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400">
                 <Clock className="h-3.5 w-3.5" />
               </div>
@@ -474,7 +474,7 @@ export default function RoutesHistoryPage() {
                 value={selectedShiftId}
                 onChange={(e) => setSelectedShiftId(e.target.value)}
                 aria-label="Seleccionar turno de la fecha"
-                className="rounded-lg border border-blue-200 bg-blue-50/70 py-1.5 pl-8 pr-7 text-xs font-semibold text-blue-800 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
+                className="w-full sm:w-auto rounded-lg border border-blue-200 bg-blue-50/70 py-1.5 pl-8 pr-7 text-xs font-semibold text-blue-800 shadow-xs focus:border-blue-600 focus:outline-none cursor-pointer"
               >
                 {dayShifts.map((shift, idx) => (
                   <option key={shift.id} value={shift.id}>
@@ -489,7 +489,7 @@ export default function RoutesHistoryPage() {
           {selectedShiftId && (
             <Link
               href={`/history/${selectedShiftId}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               <span>Ver detalle e interacciones</span>
@@ -500,7 +500,7 @@ export default function RoutesHistoryPage() {
           <button
             type="button"
             onClick={() => setEnableRoadMatching(!enableRoadMatching)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
               enableRoadMatching
                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -515,7 +515,7 @@ export default function RoutesHistoryPage() {
           <button
             type="button"
             onClick={() => setShowDeviations(!showDeviations)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
               showDeviations
                 ? "border-red-200 bg-red-50 text-red-700"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -671,9 +671,9 @@ export default function RoutesHistoryPage() {
       </div>
 
       {/* 3. Área Cartográfica y Desglose de Paradas / Desvíos */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[calc(100vh-320px)] min-h-[550px]">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-auto lg:h-[calc(100vh-320px)] lg:min-h-[550px]">
         {/* Contenedor del Mapa Leaflet con Polilínea */}
-        <div className="lg:col-span-2 relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-full min-h-[450px]">
+        <div className="lg:col-span-2 relative rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs h-[360px] sm:h-[420px] lg:h-full">
           <MapContainerWrapper
             className="w-full h-full min-h-[inherit]"
             showControls={true}
@@ -712,7 +712,7 @@ export default function RoutesHistoryPage() {
         </div>
 
         {/* Panel Lateral: Desglose de Desvíos y Paradas */}
-        <div className="rounded-xl border border-slate-200 bg-white flex flex-col h-full shadow-xs overflow-hidden">
+        <div className="rounded-xl border border-slate-200 bg-white flex flex-col max-h-[480px] lg:max-h-none lg:h-full shadow-xs overflow-hidden">
           {/* Selector de Pestañas */}
           <div className="flex border-b border-slate-200 bg-slate-50 p-1 gap-1">
             <button

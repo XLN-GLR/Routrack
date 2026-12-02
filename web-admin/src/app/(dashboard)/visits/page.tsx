@@ -222,7 +222,7 @@ function VisitsErrorState({
           <p className="text-xs text-red-700 mt-1 leading-relaxed">
             {errorMessage}
           </p>
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={onRetry}
@@ -398,7 +398,7 @@ export default function VisitsPage() {
             <CheckCircle2 className="h-4 w-4" />
             <span>Auditoría de Fuerza Comercial</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Supervisión de Visitas y Acuerdos de Precios
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -406,12 +406,12 @@ export default function VisitsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={loadVisits}
             disabled={isLoading}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition disabled:opacity-50"
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin text-blue-600" : ""}`} />
             <span>Refrescar</span>

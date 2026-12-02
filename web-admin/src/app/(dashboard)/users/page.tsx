@@ -630,7 +630,7 @@ export default function UsersPage() {
             <Users className="h-4 w-4" />
             <span>Administración de Fuerza Comercial</span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Equipo y Vendedores
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -638,7 +638,7 @@ export default function UsersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto self-start sm:self-auto">
           <button
             type="button"
             onClick={loadMembers}
@@ -691,8 +691,8 @@ export default function UsersPage() {
       {/* Barra de Búsqueda y Filtros */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
-            <div className="relative min-w-[220px] flex-1">
+          <div className="flex flex-1 flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+            <div className="relative min-w-0 w-full sm:min-w-[220px] sm:flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -707,7 +707,7 @@ export default function UsersPage() {
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as "TODOS" | UserRole)}
               aria-label="Filtrar por rol"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
             >
               <option value="TODOS">Todos los Roles</option>
               <option value="VENDEDOR">Vendedor</option>
@@ -721,7 +721,7 @@ export default function UsersPage() {
                 setStatusFilter(e.target.value as "TODOS" | "ACTIVOS" | "INACTIVOS")
               }
               aria-label="Filtrar por estado"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
             >
               <option value="TODOS">Todos los Estados</option>
               <option value="ACTIVOS">Solo Activos</option>
@@ -944,7 +944,7 @@ export default function UsersPage() {
           aria-labelledby="user-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
               <div>
                 <h2 id="user-modal-title" className="text-base font-bold text-slate-900">

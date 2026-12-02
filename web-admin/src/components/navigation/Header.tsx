@@ -14,7 +14,7 @@ export function Header({ onOpenMobile }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 lg:px-6 backdrop-blur-sm shadow-xs">
       {/* Lado Izquierdo: Botón Menú Móvil y Estado Operativo */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         <button
           type="button"
           onClick={onOpenMobile}
@@ -35,20 +35,20 @@ export function Header({ onOpenMobile }: HeaderProps) {
       </div>
 
       {/* Lado Derecho: Perfil de Usuario y Logout */}
-      <div className="flex items-center gap-3 lg:gap-4">
+      <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 min-w-0">
         {isLoading ? (
           <div className="flex items-center gap-3 animate-pulse">
             <div className="h-8 w-24 rounded-lg bg-slate-200" />
             <div className="h-8 w-8 rounded-full bg-slate-200" />
           </div>
         ) : user ? (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {/* Información del Perfil */}
-            <div className="flex flex-col text-right">
-              <span className="text-sm font-semibold text-slate-900 leading-tight">
+            <div className="flex flex-col text-right min-w-0 max-w-[140px] sm:max-w-[220px]">
+              <span className="text-xs sm:text-sm font-semibold text-slate-900 leading-tight truncate">
                 {user.full_name}
               </span>
-              <span className="text-[11px] text-slate-500 leading-tight">
+              <span className="text-[11px] text-slate-500 leading-tight truncate">
                 {user.email}
               </span>
             </div>
