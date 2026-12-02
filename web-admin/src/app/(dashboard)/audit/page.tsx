@@ -8,8 +8,6 @@ import {
   Info,
   RefreshCw,
   Layers,
-  Sparkles,
-  RotateCcw,
 } from "lucide-react";
 import {
   AuditLogRecord,
@@ -139,12 +137,13 @@ function AuditErrorState({
             No fue posible sincronizar la bitácora de auditoría
           </h3>
           <p className="text-xs text-red-700 mt-1">
-            Se produjo un error al consultar los eventos inmutables en el
-            servidor Supabase.
+            Se produjo un inconveniente al consultar el historial de eventos en la plataforma.
           </p>
-          <p className="text-[11px] font-mono text-red-600 mt-1 bg-red-100/60 p-2 rounded-md">
-            Detalle técnico: {errorMessage}
-          </p>
+          {errorMessage && (
+            <p className="text-[11px] text-red-600 mt-1 bg-red-100/60 p-2 rounded-md">
+              {errorMessage}
+            </p>
+          )}
         </div>
       </div>
 
@@ -174,7 +173,7 @@ function AuditEmptyState({ onRefresh }: { onRefresh: () => void }) {
         No hay eventos registrados en la bitácora de auditoría
       </h3>
       <p className="text-xs text-slate-500 max-w-md mt-1 leading-relaxed">
-        Los eventos de inicio y cierre de jornada, alertas de GPS apagado, anomalías de reloj y verificaciones HMAC-SHA256 aparecerán aquí conforme los asesores sincronicen desde la aplicación móvil.
+        Los eventos de inicio y cierre de jornada, alertas de ubicación, anomalías de horario y novedades de campo aparecerán aquí conforme los asesores sincronicen desde la aplicación móvil.
       </p>
       <button
         onClick={onRefresh}
@@ -189,19 +188,15 @@ function AuditEmptyState({ onRefresh }: { onRefresh: () => void }) {
 
 export default function AuditPage() {
   const [records, setRecords] = useState<AuditLogRecord[]>([]);
-  const [backupRecords, setBackupRecords] = useState<AuditLogRecord[] | null>(null);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [isTamperedSimulation, setIsTamperedSimulation] = useState(false);
 
   // Carga real de registros de auditoría y cruce con perfiles de la organización
   const fetchAuditLogs = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
-    setIsTamperedSimulation(false);
-    setBackupRecords(null);
 
     try {
       const supabase = createSupabaseClient();
@@ -219,7 +214,7 @@ export default function AuditPage() {
 
       if (auditRes.error) {
         setErrorMessage(
-          auditRes.error.message || "Error al consultar bitacora_auditoria en Supabase."
+          auditRes.error.message || "Error al consultar el historial de eventos."
         );
         setRecords([]);
         return;
@@ -257,7 +252,7 @@ export default function AuditPage() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Timeout de red al conectar con Supabase"
+          : "Tiempo de espera agotado al conectar con el servidor"
       );
       setRecords([]);
     } finally {
@@ -283,46 +278,17 @@ export default function AuditPage() {
     return Array.from(map.entries()).map(([id, nombre]) => ({ id, nombre }));
   }, [profiles, records]);
 
-  // Auditoría forense de integridad de la cadena
+  // Verificación de integridad de registros
   const integritySummary: AuditIntegritySummary = useMemo(() => {
     return verifyChainContinuity(records);
   }, [records]);
 
-  // Ejecución manual de auditoría criptográfica
+  // Ejecución manual de verificación de registros
   const handleVerifyChainNow = () => {
     setIsVerifying(true);
     setTimeout(() => {
       setIsVerifying(false);
     }, 600);
-  };
-
-  // Alternar simulación de alteración para verificación visual de alertas forenses
-  const toggleTamperSimulation = () => {
-    if (isTamperedSimulation && backupRecords) {
-      setRecords(backupRecords);
-      setBackupRecords(null);
-      setIsTamperedSimulation(false);
-      return;
-    }
-
-    if (records.length === 0) return;
-
-    const targetIdx = records.length > 1 ? 0 : 0;
-    const targetId = records[targetIdx].id;
-    setBackupRecords(records);
-    const tampered = records.map((rec) => {
-      if (rec.id === targetId) {
-        return {
-          ...rec,
-          previous_hash: "00000000_HASH_ADULTERADO_MANUALMENTE_00000000",
-          severidad: "CRITICAL" as const,
-          tipo_evento: "HMAC_CHAIN_TAMPERED",
-        };
-      }
-      return rec;
-    });
-    setRecords(tampered);
-    setIsTamperedSimulation(true);
   };
 
   return (
@@ -331,19 +297,19 @@ export default function AuditPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-purple-700">
-            <ShieldAlert className="h-4 w-4" />
-            <span>Seguridad y Cadena de Custodia</span>
+            <ShieldCheck className="h-4 w-4" />
+            <span>Control y Trazabilidad Operativa</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
-            Bitácora Inmutable de Eventos del Sistema
+            Registro Verificado de Operaciones
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Registro append-only de incidentes, apagados de sensor GPS,
-            anomalías de reloj y verificación de firmas HMAC.
+            Historial protegido de eventos de campo, alertas de ubicación,
+            inicios y cierres de jornada.
           </p>
         </div>
 
-        {/* Indicador Criptográfico Global (Criterio 2) */}
+        {/* Indicador Global de Integridad */}
         <div className="flex items-center gap-2">
           <div
             className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 border text-xs font-bold transition-colors ${
@@ -355,12 +321,12 @@ export default function AuditPage() {
             {integritySummary.isChainIntact ? (
               <>
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span>Cadena HMAC Íntegra (100% Válida)</span>
+                <span>Registros verificados e íntegros</span>
               </>
             ) : (
               <>
                 <ShieldAlert className="h-4 w-4 text-red-600" />
-                <span>Discontinuidad Forense Detectada</span>
+                <span>Inconsistencia Detectada en Registros</span>
               </>
             )}
           </div>
@@ -369,14 +335,14 @@ export default function AuditPage() {
             onClick={handleVerifyChainNow}
             disabled={isVerifying}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-2xs"
-            title="Recalcular continuidad matemática de la secuencia de custodia"
+            title="Comprobar la integridad del historial de eventos"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 text-slate-500 ${
                 isVerifying ? "animate-spin" : ""
               }`}
             />
-            <span>Auditar Cadena</span>
+            <span>Verificar Registros</span>
           </button>
         </div>
       </div>
@@ -421,7 +387,7 @@ export default function AuditPage() {
             <span className="text-xs text-red-600 font-medium">incidentes</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
-            Fake GPS y rupturas de seguridad
+            Ubicación simulada y alertas graves
           </p>
         </div>
 
@@ -446,7 +412,7 @@ export default function AuditPage() {
           </p>
         </div>
 
-        {/* KPI 4: Estado de Custodia Criptográfica */}
+        {/* KPI 4: Integridad del Registro */}
         <div
           className={`rounded-xl border p-4 shadow-xs transition-colors ${
             integritySummary.isChainIntact
@@ -456,7 +422,7 @@ export default function AuditPage() {
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-700">
-              Estado de Custodia
+              Integridad del Registro
             </span>
             <div
               className={`p-2 rounded-lg ${
@@ -481,53 +447,26 @@ export default function AuditPage() {
               }`}
             >
               {integritySummary.isChainIntact
-                ? "100% Íntegra"
-                : `${integritySummary.discontinuitiesCount} Rupturas`}
+                ? "100% Verificado"
+                : `${integritySummary.discontinuitiesCount} Alertas`}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-slate-600 truncate">
             {integritySummary.isChainIntact
-              ? "Encadenamiento sin alteraciones"
-              : `Discontinuidad en ID: #${integritySummary.brokenRecordIds.join(
-                  ", #"
-                )}`}
+              ? "Historial protegido sin alteraciones"
+              : "Se detectaron registros con inconsistencias"}
           </p>
         </div>
       </div>
 
-      {/* Banner Informativo / Barra de Prueba Forense */}
-      <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 gap-3 text-xs">
-        <div className="flex items-center gap-2 text-purple-900">
-          <Info className="h-4 w-4 text-purple-600 shrink-0" />
-          <span>
-            <strong>Garantía de Seguridad e Inmutabilidad LOPDP:</strong> Cada evento
-            contiene un sello digital encadenado. El servidor rechaza cualquier inserción o intento de alteración de registros.
-          </span>
-        </div>
-
-        {/* Toggle para pruebas de auditoría forense sobre los registros reales */}
-        <button
-          onClick={toggleTamperSimulation}
-          disabled={records.length === 0 && !isTamperedSimulation}
-          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border disabled:opacity-50 disabled:cursor-not-allowed ${
-            isTamperedSimulation
-              ? "bg-red-600 hover:bg-red-700 text-white border-red-700"
-              : "bg-white hover:bg-purple-100/60 text-purple-700 border-purple-200"
-          }`}
-          title="Prueba de laboratorio: inyecta o retira una adulteración deliberada en la cadena HMAC"
-        >
-          {isTamperedSimulation ? (
-            <>
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar Cadena Limpia</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Simular Adulteración Forense</span>
-            </>
-          )}
-        </button>
+      {/* Banner Informativo de Protección de Datos */}
+      <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 text-xs text-purple-900">
+        <Info className="h-4 w-4 text-purple-600 shrink-0" />
+        <span>
+          <strong>Garantía de Trazabilidad y Cumplimiento LOPDP:</strong> Todos
+          los eventos registrados en campo quedan protegidos contra modificaciones
+          para respaldar la gestión operativa comercial.
+        </span>
       </div>
 
       {/* Contenido Dinámico: Cargando vs Error vs Vacío vs Tabla Adaptativa */}

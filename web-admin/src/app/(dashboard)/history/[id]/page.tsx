@@ -8,8 +8,6 @@ import {
   Calendar,
   Clock,
   User,
-  ShieldCheck,
-  ShieldAlert,
   MapPin,
   CheckCircle2,
   XCircle,
@@ -19,21 +17,12 @@ import {
   RefreshCw,
   Battery,
   DollarSign,
-  Link as LinkIcon,
-  Unlink,
 } from "lucide-react";
 import { TextInteractionsTable } from "@/components/audit/TextInteractionsTable";
 import {
   TextInteractionRecord,
   calculateTextInteractionSummary,
 } from "@/types/text-interactions";
-import {
-  AuditLogRecord,
-  AuditSeverity,
-  verifyChainContinuity,
-  truncateHash,
-  formatAuditTimestamp,
-} from "@/types/audit";
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import { parsePostgisPoint, haversineDistance, LatLngPair } from "@/lib/geo/spatial";
 
@@ -66,8 +55,6 @@ interface GpsPointItem {
   velocidad_ms: number | null;
   nivel_bateria: number | null;
   es_simulado: boolean;
-  previous_hash: string;
-  hmac_hash: string;
 }
 
 interface RawGpsRow {
@@ -77,8 +64,6 @@ interface RawGpsRow {
   velocidad_ms: number | null;
   nivel_bateria: number | null;
   es_simulado: boolean | null;
-  previous_hash: string;
-  hmac_hash: string;
 }
 
 function extractClienteDetails(rawClientes: unknown): {
@@ -116,7 +101,6 @@ interface ShiftVisitItem {
   estado: string;
   observaciones: string | null;
   monto_pactado_usd: number;
-  hmac_hash: string;
 }
 
 interface RawTextRow {
@@ -131,19 +115,6 @@ interface RawTextRow {
   previous_hash: string;
   hmac_hash: string;
   creado_en?: string;
-}
-
-interface RawAuditRow {
-  id: string | number;
-  organizacion_id: string;
-  usuario_id: string | null;
-  tipo_evento: string;
-  severidad: string;
-  metadatos: Record<string, unknown> | null;
-  ubicacion: unknown;
-  hmac_hash: string;
-  previous_hash: string;
-  created_at: string;
 }
 
 function formatDuration(startIso: string, endIso: string | null): string {
@@ -214,14 +185,6 @@ function extractAmountUsd(rawPayload: unknown): number {
   return 0;
 }
 
-function normalizeSeverity(raw: string): AuditSeverity {
-  const upper = (raw || "").toUpperCase();
-  if (upper === "CRITICAL" || upper === "WARNING" || upper === "INFO") {
-    return upper;
-  }
-  return "INFO";
-}
-
 function getShiftBadgeConfig(estado: string | undefined): {
   label: string;
   className: string;
@@ -254,13 +217,12 @@ export default function ShiftHistoryDetailPage() {
   const params = useParams();
   const shiftId = typeof params?.id === "string" ? params.id : "";
 
-  const [activeTab, setActiveTab] = useState<"route" | "visits" | "texts" | "chain">("texts");
+  const [activeTab, setActiveTab] = useState<"route" | "visits" | "texts">("texts");
   const [shift, setShift] = useState<ShiftRecord | null>(null);
   const [seller, setSeller] = useState<SellerProfile | null>(null);
   const [gpsPoints, setGpsPoints] = useState<GpsPointItem[]>([]);
   const [visits, setVisits] = useState<ShiftVisitItem[]>([]);
   const [interactions, setInteractions] = useState<TextInteractionRecord[]>([]);
-  const [auditEvents, setAuditEvents] = useState<AuditLogRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [shiftNotFound, setShiftNotFound] = useState<boolean>(false);
@@ -298,7 +260,6 @@ export default function ShiftHistoryDetailPage() {
         setGpsPoints([]);
         setVisits([]);
         setInteractions([]);
-        setAuditEvents([]);
         setShiftNotFound(true);
         return;
       }
@@ -306,8 +267,8 @@ export default function ShiftHistoryDetailPage() {
       const typedShift = shiftRow as ShiftRecord;
       setShift(typedShift);
 
-      // 2. Consultar en paralelo perfil, GPS, visitas, textos y eventos de auditoría
-      const [profileRes, gpsRes, visitsRes, textsRes, auditRes] = await Promise.all([
+      // 2. Consultar en paralelo perfil, GPS, visitas y textos
+      const [profileRes, gpsRes, visitsRes, textsRes] = await Promise.all([
         supabase
           .from("perfiles")
           .select("id, nombre_completo, email, telefono")
@@ -316,7 +277,7 @@ export default function ShiftHistoryDetailPage() {
         supabase
           .from("ubicaciones_gps")
           .select(
-            "id, ubicacion, registrado_en, velocidad_ms, nivel_bateria, es_simulado, previous_hash, hmac_hash"
+            "id, ubicacion, registrado_en, velocidad_ms, nivel_bateria, es_simulado"
           )
           .eq("jornada_id", shiftId)
           .order("registrado_en", { ascending: true })
@@ -324,7 +285,7 @@ export default function ShiftHistoryDetailPage() {
         supabase
           .from("actividades_comerciales")
           .select(
-            "id, cliente_id, hora_check_in, hora_check_out, distancia_cliente_metros, estado, observaciones, precios_pactados_compromisos, hmac_hash, clientes (nombre, direccion)"
+            "id, cliente_id, hora_check_in, hora_check_out, distancia_cliente_metros, estado, observaciones, precios_pactados_compromisos, clientes (nombre, direccion)"
           )
           .eq("jornada_id", shiftId)
           .order("hora_check_in", { ascending: true }),
@@ -333,21 +294,12 @@ export default function ShiftHistoryDetailPage() {
           .select("*")
           .eq("jornada_id", shiftId)
           .order("registrado_en", { ascending: true }),
-        supabase
-          .from("bitacora_auditoria")
-          .select(
-            "id, organizacion_id, usuario_id, tipo_evento, severidad, metadatos, ubicacion, hmac_hash, previous_hash, created_at"
-          )
-          .eq("usuario_id", typedShift.vendedor_id)
-          .gte("created_at", typedShift.fecha_inicio)
-          .order("created_at", { ascending: true })
-          .limit(200),
       ]);
 
       const sellerProfile = (profileRes.data as SellerProfile | null) || null;
       setSeller(sellerProfile);
 
-      // Mapear puntos GPS decodificando PostGIS
+      // Mapear puntos GPS decodificando coordenadas
       const rawGps = (gpsRes.data || []) as RawGpsRow[];
       const mappedGps: GpsPointItem[] = rawGps.map((pt) => {
         const coords = parsePostgisPoint(pt.ubicacion);
@@ -359,8 +311,6 @@ export default function ShiftHistoryDetailPage() {
           velocidad_ms: pt.velocidad_ms,
           nivel_bateria: pt.nivel_bateria,
           es_simulado: Boolean(pt.es_simulado),
-          previous_hash: pt.previous_hash || "",
-          hmac_hash: pt.hmac_hash || "",
         };
       });
       setGpsPoints(mappedGps);
@@ -379,7 +329,6 @@ export default function ShiftHistoryDetailPage() {
           estado: String(v.estado),
           observaciones: v.observaciones ? String(v.observaciones) : null,
           monto_pactado_usd: extractAmountUsd(v.precios_pactados_compromisos),
-          hmac_hash: v.hmac_hash ? String(v.hmac_hash) : "",
         };
       });
       setVisits(mappedVisits);
@@ -402,41 +351,6 @@ export default function ShiftHistoryDetailPage() {
         created_at: d.creado_en ? String(d.creado_en) : undefined,
       }));
       setInteractions(mappedTexts);
-
-      // Filtrar eventos de auditoría asociados a esta jornada (por metadatos.shift_id/jornada_id o rango de fecha)
-      const rawAudit = (auditRes.data || []) as RawAuditRow[];
-      const shiftEndMs = typedShift.fecha_fin
-        ? new Date(typedShift.fecha_fin).getTime() + 60_000
-        : Number.POSITIVE_INFINITY;
-
-      const filteredAudit = rawAudit.filter((ev) => {
-        const meta = ev.metadatos || {};
-        const metaShiftId = meta.shift_id || meta.jornada_id;
-        if (metaShiftId) {
-          return String(metaShiftId) === shiftId;
-        }
-        const evMs = new Date(ev.created_at).getTime();
-        return evMs <= shiftEndMs;
-      });
-
-      const mappedAudit: AuditLogRecord[] = filteredAudit.map((ev) => {
-        const coords = parsePostgisPoint(ev.ubicacion);
-        return {
-          id: ev.id,
-          organizacion_id: String(ev.organizacion_id),
-          usuario_id: ev.usuario_id,
-          vendedor_nombre: sellerProfile?.nombre_completo || "Asesor Comercial",
-          vendedor_email: sellerProfile?.email || undefined,
-          tipo_evento: String(ev.tipo_evento),
-          severidad: normalizeSeverity(ev.severidad),
-          metadatos: ev.metadatos || {},
-          ubicacion: coords ? { lat: coords[0], lng: coords[1] } : null,
-          hmac_hash: String(ev.hmac_hash || ""),
-          previous_hash: String(ev.previous_hash || ""),
-          created_at: String(ev.created_at),
-        };
-      });
-      setAuditEvents(mappedAudit);
     } catch (err: unknown) {
       setFetchError(
         err instanceof Error
@@ -486,39 +400,6 @@ export default function ShiftHistoryDetailPage() {
     return { total, verified, outOfRange, totalUsd, effectiveness };
   }, [visits]);
 
-  // Evaluación real de continuidad HMAC sobre eventos y textos de la jornada
-  const chainEvaluation = useMemo(() => {
-    const combined: AuditLogRecord[] = [
-      ...auditEvents,
-      ...interactions.map((ti) => ({
-        id: ti.id,
-        organizacion_id: ti.organizacion_id,
-        usuario_id: ti.vendedor_id,
-        vendedor_nombre: ti.vendedor_nombre,
-        vendedor_email: ti.vendedor_email,
-        tipo_evento: `TEXTO_${ti.nombre_aplicacion || ti.paquete_aplicacion}`,
-        severidad: "INFO" as const,
-        metadatos: {
-          paquete: ti.paquete_aplicacion,
-          texto: ti.texto_capturado,
-        },
-        ubicacion: null,
-        hmac_hash: ti.hmac_hash,
-        previous_hash: ti.previous_hash,
-        created_at: ti.registrado_en,
-      })),
-    ];
-
-    const summaryResult = verifyChainContinuity(combined);
-    const ordered = [...combined].sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-    return {
-      summary: summaryResult,
-      orderedRecords: ordered,
-    };
-  }, [auditEvents, interactions]);
-
   const badgeConfig = getShiftBadgeConfig(shift?.estado);
   const mockPointsCount = useMemo(
     () => gpsPoints.filter((pt) => pt.es_simulado).length,
@@ -542,9 +423,6 @@ export default function ShiftHistoryDetailPage() {
               <h1 className="text-xl font-bold text-slate-900 tracking-tight">
                 Detalle Histórico de Jornada
               </h1>
-              <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-semibold">
-                #{shiftId ? `${shiftId.slice(0, 12)}` : "—"}
-              </span>
               {shift && (
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${badgeConfig.className}`}
@@ -577,7 +455,7 @@ export default function ShiftHistoryDetailPage() {
               </p>
             ) : (
               <p className="text-xs text-slate-500 mt-1">
-                Consulta de auditoría por identificador de turno
+                Resumen operativo de la jornada comercial
               </p>
             )}
           </div>
@@ -602,7 +480,7 @@ export default function ShiftHistoryDetailPage() {
             <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
             <div>
               <h3 className="text-xs font-bold text-red-900">
-                No fue posible cargar la jornada desde Supabase
+                No fue posible cargar el historial de la jornada
               </h3>
               <p className="text-xs text-red-700 mt-0.5">{fetchError}</p>
             </div>
@@ -623,10 +501,10 @@ export default function ShiftHistoryDetailPage() {
             <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <h3 className="text-xs font-bold text-amber-900">
-                No se encontró el registro de la jornada #{shiftId}
+                No se encontró el registro de esta jornada
               </h3>
               <p className="text-xs text-amber-800 mt-0.5">
-                Verifica que el identificador exista en tu organización o vuelve al listado histórico.
+                Verifica que el registro exista en tu organización o vuelve al listado histórico.
               </p>
             </div>
           </div>
@@ -641,8 +519,8 @@ export default function ShiftHistoryDetailPage() {
 
       {/* Tarjetas de Métricas Reales de la Jornada */}
       {isLoading ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
             <div key={i} className="p-4 rounded-xl border border-slate-200 bg-white space-y-2">
               <div className="h-3 w-24 rounded bg-slate-200 animate-pulse" />
               <div className="h-6 w-20 rounded bg-slate-200 animate-pulse" />
@@ -651,7 +529,7 @@ export default function ShiftHistoryDetailPage() {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="text-slate-500 text-xs font-medium flex items-center gap-1.5">
               <Route className="w-3.5 h-3.5 text-emerald-600" />
@@ -691,39 +569,6 @@ export default function ShiftHistoryDetailPage() {
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
               {summary.totalWhatsApp} WhatsApp · {summary.totalMessaging} SMS
-            </div>
-          </div>
-
-          <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="text-slate-500 text-xs font-medium flex items-center gap-1.5">
-              {chainEvaluation.summary.isChainIntact ? (
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
-              )}
-              Cadena Criptográfica
-            </div>
-            <div
-              className={`text-xl font-bold mt-1 ${
-                chainEvaluation.summary.totalEventos === 0
-                  ? "text-slate-500"
-                  : chainEvaluation.summary.isChainIntact
-                  ? "text-emerald-600"
-                  : "text-red-600"
-              }`}
-            >
-              {chainEvaluation.summary.totalEventos === 0
-                ? "Sin registros"
-                : chainEvaluation.summary.isChainIntact
-                ? "100% Válida"
-                : `${chainEvaluation.summary.discontinuitiesCount} Rupturas`}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">
-              {chainEvaluation.summary.totalEventos === 0
-                ? "Sin eventos o textos firmados"
-                : chainEvaluation.summary.isChainIntact
-                ? `${chainEvaluation.summary.totalEventos} eslabones HMAC-SHA256`
-                : "Discontinuidad en hashes previos"}
             </div>
           </div>
         </div>
@@ -775,18 +620,6 @@ export default function ShiftHistoryDetailPage() {
           >
             <MapPin className="w-4 h-4" />
             Visitas Comerciales ({visits.length})
-          </button>
-
-          <button
-            onClick={() => setActiveTab("chain")}
-            className={`pb-3 px-1 text-xs font-semibold border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === "chain"
-                ? "border-emerald-600 text-emerald-700"
-                : "border-transparent text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            Custodia Criptográfica ({chainEvaluation.summary.totalEventos})
           </button>
         </nav>
       </div>
@@ -849,11 +682,10 @@ export default function ShiftHistoryDetailPage() {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider sticky top-0">
                     <th className="py-2.5 px-4">Hora</th>
-                    <th className="py-2.5 px-4">Coordenadas (WGS84)</th>
+                    <th className="py-2.5 px-4">Ubicación</th>
                     <th className="py-2.5 px-4 text-right">Velocidad</th>
                     <th className="py-2.5 px-4 text-center">Batería</th>
-                    <th className="py-2.5 px-4 text-center">Integridad GPS</th>
-                    <th className="py-2.5 px-4">HMAC</th>
+                    <th className="py-2.5 px-4 text-center">Estado GPS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -865,7 +697,7 @@ export default function ShiftHistoryDetailPage() {
                       <td className="py-2.5 px-4 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                         {pt.lat !== null && pt.lng !== null
                           ? `${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`
-                          : "Sin coordenadas"}
+                          : "Sin ubicación"}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-[11px] text-slate-600 whitespace-nowrap">
                         {pt.velocidad_ms !== null
@@ -885,16 +717,13 @@ export default function ShiftHistoryDetailPage() {
                       <td className="py-2.5 px-4 text-center whitespace-nowrap">
                         {pt.es_simulado ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
-                            MOCK DETECTADO
+                            Ubicación Simulada
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             GPS Real
                           </span>
                         )}
-                      </td>
-                      <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {truncateHash(pt.hmac_hash, 6, 6)}
                       </td>
                     </tr>
                   ))}
@@ -937,7 +766,7 @@ export default function ShiftHistoryDetailPage() {
                 No se registraron visitas comerciales en esta jornada
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Cuando el vendedor realice check-in en clientes durante este turno, las visitas validadas por PostGIS aparecerán aquí.
+                Cuando el vendedor realice check-in en clientes durante este turno, las visitas registradas aparecerán aquí.
               </p>
             </div>
           ) : (
@@ -996,106 +825,6 @@ export default function ShiftHistoryDetailPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Pestaña 4: Custodia Criptográfica */}
-      {activeTab === "chain" && (
-        <div className="bg-white p-6 rounded-xl border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              {chainEvaluation.summary.isChainIntact ? (
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              ) : (
-                <ShieldAlert className="w-5 h-5 text-red-600" />
-              )}
-              Certificado de Integridad de la Jornada #{shiftId}
-            </div>
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border self-start ${
-                chainEvaluation.summary.totalEventos === 0
-                  ? "bg-slate-50 text-slate-600 border-slate-200"
-                  : chainEvaluation.summary.isChainIntact
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-red-50 text-red-700 border-red-200"
-              }`}
-            >
-              {chainEvaluation.summary.totalEventos === 0
-                ? "Sin eslabones registrados"
-                : chainEvaluation.summary.isChainIntact
-                ? `Cadena Íntegra (${chainEvaluation.summary.totalEventos} eslabones)`
-                : `${chainEvaluation.summary.discontinuitiesCount} Discontinuidades Detectadas`}
-            </span>
-          </div>
-
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Cada punto de telemetría, evento de auditoría e interacción de texto registrada durante esta jornada cuenta con una firma digital encadenada mediante el algoritmo <b>HMAC-SHA256</b> (docs/SECURITY.md § 6). La semilla inicial del turno es:
-          </p>
-
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 font-mono text-xs text-slate-700 break-all">
-            Semilla Inicial: ROUTRACK-SHIFT-INIT|{shiftId}
-          </div>
-
-          {chainEvaluation.orderedRecords.length > 0 ? (
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                    <th className="py-2.5 px-3">Timestamp</th>
-                    <th className="py-2.5 px-3">Tipo</th>
-                    <th className="py-2.5 px-3 text-center">Enlace</th>
-                    <th className="py-2.5 px-3">Previous Hash</th>
-                    <th className="py-2.5 px-3">HMAC Hash</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {chainEvaluation.orderedRecords.map((rec) => {
-                    const isValid =
-                      rec.chain_link_status === "VALID" ||
-                      rec.chain_link_status === "SEED";
-                    return (
-                      <tr key={String(rec.id)} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-3 whitespace-nowrap text-slate-700">
-                          {formatAuditTimestamp(rec.created_at)}
-                        </td>
-                        <td className="py-2 px-3 whitespace-nowrap font-medium text-slate-800">
-                          {rec.tipo_evento}
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          {isValid ? (
-                            <span
-                              title="Eslabón válido"
-                              className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            >
-                              <LinkIcon className="w-3 h-3" />
-                            </span>
-                          ) : (
-                            <span
-                              title="Discontinuidad en previous_hash"
-                              className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-red-50 text-red-700 border border-red-200"
-                            >
-                              <Unlink className="w-3 h-3" />
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
-                          {truncateHash(rec.previous_hash, 8, 6)}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-slate-700">
-                          {truncateHash(rec.hmac_hash, 8, 6)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-xs text-slate-500 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-slate-400" />
-              Aún no se han sincronizado eventos de auditoría o interacciones de texto para esta jornada.
             </div>
           )}
         </div>

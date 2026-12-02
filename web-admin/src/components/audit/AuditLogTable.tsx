@@ -7,22 +7,18 @@ import {
   Filter,
   Calendar,
   User,
-  Copy,
-  Check,
   Eye,
-  Link as LinkIcon,
-  Unlink,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
 import {
   AuditLogRecord,
   AuditFilters,
-  AuditSeverity,
   formatSeverityBadge,
   formatEventTypeLabel,
   formatAuditTimestamp,
-  truncateHash,
+  formatMetadataSummary,
+  formatMetadataForHuman,
 } from "@/types/audit";
 import { AuditDetailModal } from "./AuditDetailModal";
 
@@ -48,25 +44,6 @@ export function AuditLogTable({
   const [selectedEvent, setSelectedEvent] = useState<AuditLogRecord | null>(
     null
   );
-  const [copiedHashId, setCopiedHashId] = useState<string | number | null>(
-    null
-  );
-
-  // Copiar hash al portapapeles
-  const handleCopyHash = async (
-    hash: string,
-    id: string | number,
-    e: React.MouseEvent
-  ) => {
-    e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(hash);
-      setCopiedHashId(id);
-      setTimeout(() => setCopiedHashId(null), 2000);
-    } catch {
-      // Fallback
-    }
-  };
 
   // Filtrado reactivo en cliente
   const filteredRecords = useMemo(() => {
@@ -101,26 +78,24 @@ export function AuditLogTable({
         if (recordDate !== filters.fecha) return false;
       }
 
-      // Búsqueda textual predictiva
+      // Búsqueda textual predictiva sobre campos legibles para el usuario
       if (filters.busqueda.trim()) {
         const query = filters.busqueda.toLowerCase();
+        const typeLabel = formatEventTypeLabel(rec.tipo_evento).label.toLowerCase();
         const matchesName = (rec.vendedor_nombre || "")
           .toLowerCase()
           .includes(query);
-        const matchesType = rec.tipo_evento.toLowerCase().includes(query);
-        const matchesId = String(rec.id).includes(query);
-        const matchesHash = rec.hmac_hash.toLowerCase().includes(query);
-        const matchesMeta = JSON.stringify(rec.metadatos)
-          .toLowerCase()
-          .includes(query);
+        const matchesType =
+          rec.tipo_evento.toLowerCase().includes(query) ||
+          typeLabel.includes(query);
+        const humanSummary = formatMetadataSummary(rec.metadatos).toLowerCase();
+        const humanDetails = formatMetadataForHuman(rec.metadatos)
+          .map((item) => `${item.label} ${item.value}`.toLowerCase())
+          .join(" ");
+        const matchesMeta =
+          humanSummary.includes(query) || humanDetails.includes(query);
 
-        if (
-          !matchesName &&
-          !matchesType &&
-          !matchesId &&
-          !matchesHash &&
-          !matchesMeta
-        ) {
+        if (!matchesName && !matchesType && !matchesMeta) {
           return false;
         }
       }
@@ -136,41 +111,20 @@ export function AuditLogTable({
     return Array.from(set);
   }, [records]);
 
-  // Resumen breve de metadatos para la celda de tabla
+  // Resumen breve en lenguaje natural para la celda de tabla
   const renderMetadataSnippet = (meta: Record<string, unknown>) => {
-    if (!meta || Object.keys(meta).length === 0) {
-      return <span className="text-slate-400 italic text-[11px]">Sin metadatos</span>;
-    }
-
-    const items: string[] = [];
-    if ("clock_skew_seconds" in meta) {
-      items.push(`Desfase: ${meta.clock_skew_seconds}s`);
-    }
-    if ("is_mock" in meta) {
-      items.push(`Mock: ${meta.is_mock ? "Sí" : "No"}`);
-    }
-    if ("battery_level" in meta) {
-      items.push(`Batería: ${meta.battery_level}%`);
-    }
-    if ("reason" in meta) {
-      items.push(String(meta.reason));
-    }
-    if ("shift_id" in meta) {
-      items.push(`Turno: ${String(meta.shift_id).slice(0, 6)}…`);
-    }
-
-    if (items.length === 0) {
-      const firstKey = Object.keys(meta)[0];
+    const summary = formatMetadataSummary(meta);
+    if (summary === "Sin detalles adicionales") {
       return (
-        <span className="text-[11px] font-mono text-slate-600 truncate max-w-[160px] inline-block">
-          {firstKey}: {String(meta[firstKey])}
+        <span className="text-slate-400 italic text-[11px]">
+          {summary}
         </span>
       );
     }
 
     return (
-      <span className="text-[11px] font-mono text-slate-700 truncate max-w-[200px] inline-block">
-        {items.join(" • ")}
+      <span className="text-[11px] text-slate-700 truncate max-w-[240px] inline-block">
+        {summary}
       </span>
     );
   };
@@ -197,7 +151,7 @@ export function AuditLogTable({
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Buscar por asesor, tipo, ID o hash..."
+                placeholder="Buscar por asesor, evento o detalle..."
                 value={filters.busqueda}
                 onChange={(e) =>
                   setFilters({ ...filters, busqueda: e.target.value })
@@ -234,13 +188,13 @@ export function AuditLogTable({
                 onChange={(e) =>
                   setFilters({ ...filters, severidad: e.target.value })
                 }
-                aria-label="Filtrar por Severidad Semántica"
+                aria-label="Filtrar por Nivel de Alerta"
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-hidden"
               >
-                <option value="TODAS">Todas las Severidades</option>
-                <option value="CRITICAL">Crítico (Alerta Roja)</option>
-                <option value="WARNING">Advertencia (Ámbar)</option>
-                <option value="INFO">Informativo (Azul)</option>
+                <option value="TODAS">Todos los Niveles</option>
+                <option value="CRITICAL">Crítico</option>
+                <option value="WARNING">Advertencia</option>
+                <option value="INFO">Informativo</option>
               </select>
             </div>
 
@@ -308,8 +262,8 @@ export function AuditLogTable({
               No se encontraron eventos en la bitácora
             </h3>
             <p className="text-xs text-slate-500 max-w-sm mt-1 leading-relaxed">
-              No existen incidentes o registros de auditoría que coincidan con
-              los filtros de severidad, fecha o asesor seleccionados.
+              No existen incidentes o registros que coincidan con
+              los filtros de nivel, fecha o asesor seleccionados.
             </p>
             <button
               onClick={handleReset}
@@ -327,10 +281,8 @@ export function AuditLogTable({
                   <th className="py-3 px-4">Fecha / Hora</th>
                   <th className="py-3 px-4">Asesor</th>
                   <th className="py-3 px-4">Tipo de Evento</th>
-                  <th className="py-3 px-4">Severidad</th>
-                  <th className="py-3 px-4">Metadatos Clave</th>
-                  <th className="py-3 px-4 text-center">Cadena</th>
-                  <th className="py-3 px-4">Hash HMAC-SHA256</th>
+                  <th className="py-3 px-4">Nivel</th>
+                  <th className="py-3 px-4">Detalles</th>
                   <th className="py-3 px-4 text-right">Acción</th>
                 </tr>
               </thead>
@@ -338,9 +290,7 @@ export function AuditLogTable({
                 {filteredRecords.map((rec) => {
                   const severityConfig = formatSeverityBadge(rec.severidad);
                   const typeConfig = formatEventTypeLabel(rec.tipo_evento);
-                  const isLinkValid =
-                    rec.chain_link_status === "VALID" ||
-                    rec.chain_link_status === "SEED";
+                  const hasAnomaly = rec.chain_link_status === "BROKEN";
 
                   return (
                     <tr
@@ -360,21 +310,31 @@ export function AuditLogTable({
                             {(rec.vendedor_nombre || "S")[0].toUpperCase()}
                           </div>
                           <span className="text-slate-800 font-medium">
-                            {rec.vendedor_nombre || rec.usuario_id || "Sistema"}
+                            {rec.vendedor_nombre || "Sistema"}
                           </span>
                         </div>
                       </td>
 
                       {/* Tipo de Evento */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${typeConfig.badgeClass}`}
-                        >
-                          {typeConfig.label}
-                        </span>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${typeConfig.badgeClass}`}
+                          >
+                            {typeConfig.label}
+                          </span>
+                          {hasAnomaly && (
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
+                              title="Se detectó una inconsistencia en este registro"
+                            >
+                              Anomalía
+                            </span>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Severidad Semántica (Criterio 1) */}
+                      {/* Severidad Semántica */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${severityConfig.badgeClass}`}
@@ -386,56 +346,9 @@ export function AuditLogTable({
                         </span>
                       </td>
 
-                      {/* Metadatos Clave */}
+                      {/* Detalles en lenguaje humano */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         {renderMetadataSnippet(rec.metadatos)}
-                      </td>
-
-                      {/* Indicador de Cadena Criptográfica (Criterio 2) */}
-                      <td className="py-3 px-4 whitespace-nowrap text-center">
-                        <span
-                          title={
-                            isLinkValid
-                              ? "Eslabón de custodia íntegro y verificado"
-                              : "Discontinuidad detectada: previous_hash no coincide con el eslabón anterior"
-                          }
-                          className={`inline-flex items-center justify-center h-6 w-6 rounded-full border ${
-                            isLinkValid
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-red-50 text-red-700 border-red-200 animate-pulse"
-                          }`}
-                        >
-                          {isLinkValid ? (
-                            <LinkIcon className="h-3 w-3" />
-                          ) : (
-                            <Unlink className="h-3 w-3" />
-                          )}
-                        </span>
-                      </td>
-
-                      {/* Hash HMAC Truncado con Copiado */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="font-mono text-[11px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200"
-                            title={rec.hmac_hash}
-                          >
-                            {truncateHash(rec.hmac_hash, 8, 6)}
-                          </span>
-                          <button
-                            onClick={(e) =>
-                              handleCopyHash(rec.hmac_hash, rec.id, e)
-                            }
-                            className="text-slate-400 hover:text-blue-600 p-1 rounded-md hover:bg-slate-100 transition-colors"
-                            title="Copiar hash completo al portapapeles"
-                          >
-                            {copiedHashId === rec.id ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
                       </td>
 
                       {/* Acción */}
@@ -448,7 +361,7 @@ export function AuditLogTable({
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          <span>Inspeccionar</span>
+                          <span>Ver detalle</span>
                         </button>
                       </td>
                     </tr>
@@ -460,7 +373,7 @@ export function AuditLogTable({
         )}
       </div>
 
-      {/* Modal de Detalle Forense */}
+      {/* Modal de Detalle */}
       <AuditDetailModal
         event={selectedEvent}
         onClose={() => setSelectedEvent(null)}

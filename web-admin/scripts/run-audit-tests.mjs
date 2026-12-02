@@ -83,45 +83,55 @@ assert(
   typesCode.includes("Fake GPS Detectado") &&
     typesCode.includes("Sensor GPS Apagado") &&
     typesCode.includes("Pérdida de Señal") &&
-    typesCode.includes("Anomalía de Reloj"),
-  "Prueba 8: formatEventTypeLabel traduce códigos técnicos a español claro y descriptivo"
+    typesCode.includes("Anomalía de Reloj") &&
+    typesCode.includes("Jornada Iniciada") &&
+    typesCode.includes("Jornada Finalizada") &&
+    typesCode.includes("Monitoreo Activado") &&
+    typesCode.includes("Monitoreo Detenido") &&
+    typesCode.includes("function formatMetadataForHuman"),
+  "Prueba 8: formatEventTypeLabel y formatMetadataForHuman traducen eventos y metadatos a español claro"
 );
 
 // -----------------------------------------------------------------------------
-// BLOQUE 3: CRITERIO 2 — INDICADOR VISUAL DEL ESTADO DE INTEGRIDAD CRIPTOGRÁFICA
+// BLOQUE 3: CRITERIO 2 — INTEGRIDAD VISUAL Y UI HUMANIZADA SIN JERGA TÉCNICA
 // -----------------------------------------------------------------------------
-console.log("\n[GRUPO 3] Criterio 2: Indicador Visual del Estado de Integridad de la Cadena:");
+console.log("\n[GRUPO 3] Criterio 2: Indicador Visual de Integridad y UI Humanizada:");
 
 // Algoritmo de validación de continuidad de hashes
 assert(
   typesCode.includes("function verifyChainContinuity") &&
     typesCode.includes("isChainIntact") &&
     typesCode.includes("previous_hash"),
-  "Prueba 9: verifyChainContinuity implementa la verificación secuencial de la cadena HMAC"
+  "Prueba 9: verifyChainContinuity implementa la verificación secuencial de integridad"
 );
 
-// Indicador global en cabecera de la página
+// Indicador global en cabecera de la página sin botones forenses ni jerga HMAC
 assert(
   pageCode.includes("integritySummary.isChainIntact") &&
-    pageCode.includes("Cadena HMAC Íntegra (100% Válida)") &&
-    pageCode.includes("Discontinuidad Forense Detectada"),
-  "Prueba 10: page.tsx presenta el indicador visual prominente de integridad criptográfica"
+    pageCode.includes("Registros verificados e íntegros") &&
+    pageCode.includes("Inconsistencia Detectada en Registros") &&
+    !pageCode.includes("Simular Adulteración Forense") &&
+    !pageCode.includes("HMAC-SHA256"),
+  "Prueba 10: page.tsx presenta indicador empresarial de integridad sin jerga criptográfica ni botones de simulación"
 );
 
-// Indicador visual por fila en la tabla
+// Tabla humanizada sin columna de hashes
 assert(
-  tableCode.includes("rec.chain_link_status") &&
-    tableCode.includes("Eslabón de custodia íntegro y verificado") &&
-    tableCode.includes("Discontinuidad detectada"),
-  "Prueba 11: Cada fila en AuditLogTable incluye un indicador individual del estado de enlace"
+  tableCode.includes("formatMetadataSummary") &&
+    tableCode.includes("Buscar por asesor, evento o detalle...") &&
+    !tableCode.includes("Hash HMAC-SHA256") &&
+    !tableCode.includes("handleCopyHash"),
+  "Prueba 11: AuditLogTable resume metadatos en español claro y oculta columnas técnicas de hashes"
 );
 
-// Modal de detalle con comparación criptográfica
+// Modal de detalle humanizado sin hashes ni JSON crudo
 assert(
-  modalCode.includes("isChainLinkValid") &&
-    modalCode.includes("Eslabón Íntegro") &&
-    modalCode.includes("Discontinuidad Forense"),
-  "Prueba 12: AuditDetailModal expone el diagnóstico criptográfico y visualiza ambos hashes"
+  modalCode.includes("Resumen de Detalles Registrados") &&
+    modalCode.includes("formatMetadataForHuman") &&
+    !modalCode.includes("Custodia Criptográfica") &&
+    !modalCode.includes("Payload JSON") &&
+    !modalCode.includes("JSON.stringify"),
+  "Prueba 12: AuditDetailModal presenta detalles en lenguaje natural sin hashes visibles ni JSON crudo"
 );
 
 // -----------------------------------------------------------------------------

@@ -16,6 +16,10 @@ export type AuditEventType =
   | "TIME_ANOMALY_DETECTED"
   | "SHIFT_OPENED"
   | "SHIFT_CLOSED"
+  | "JORNADA_INICIADA"
+  | "JORNADA_FINALIZADA"
+  | "SERVICE_STARTED"
+  | "SERVICE_STOPPED"
   | "SYNC_BATCH_REJECTED"
   | "HMAC_CHAIN_TAMPERED"
   | string;
@@ -104,70 +108,488 @@ export function formatSeverityBadge(severity: AuditSeverity): {
   }
 }
 
-/**
- * Traduce y contextualiza los tipos de evento técnicos del sistema a español formal.
- */
-export function formatEventTypeLabel(eventType: string): {
+export interface EventTypeLabelConfig {
   label: string;
   description: string;
   badgeClass: string;
-} {
-  switch (eventType) {
-    case "MOCK_LOCATION_DETECTED":
-      return {
-        label: "Fake GPS Detectado",
-        description: "Coordenada inyectada artificialmente por software de emulación",
-        badgeClass: "bg-red-100 text-red-800 border-red-300",
-      };
-    case "GPS_DISABLED":
-      return {
-        label: "Sensor GPS Apagado",
-        description: "El usuario desactivó el sensor de ubicación en el sistema operativo",
-        badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
-      };
-    case "SIGNAL_LOST":
-      return {
-        label: "Pérdida de Señal",
-        description: "Interrupción de conectividad celular o fijación de satélites GPS",
-        badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
-      };
-    case "TIME_ANOMALY_DETECTED":
-      return {
-        label: "Anomalía de Reloj",
-        description: "Desfase temporal superior a 60s respecto al reloj satelital/atómico",
-        badgeClass: "bg-purple-100 text-purple-800 border-purple-300",
-      };
-    case "SHIFT_OPENED":
-      return {
-        label: "Turno Iniciado",
-        description: "Inicio formal de jornada laboral con generación de semilla HMAC",
-        badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
-      };
-    case "SHIFT_CLOSED":
-      return {
-        label: "Turno Finalizado",
-        description: "Cierre formal de jornada con firma criptográfica de resumen",
-        badgeClass: "bg-slate-100 text-slate-800 border-slate-300",
-      };
-    case "SYNC_BATCH_REJECTED":
-      return {
-        label: "Lote Sincronización Rechazado",
-        description: "Violación de contratos Zod o marcas temporales futuras",
-        badgeClass: "bg-red-100 text-red-800 border-red-300",
-      };
-    case "HMAC_CHAIN_TAMPERED":
-      return {
-        label: "Cadena HMAC Adulterada",
-        description: "Discontinuidad matemática detectada en la secuencia de custodia",
-        badgeClass: "bg-red-100 text-red-800 border-red-300",
-      };
-    default:
-      return {
-        label: eventType.replace(/_/g, " "),
-        description: "Evento del sistema registrado en bitácora",
-        badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-      };
+}
+
+export const EVENT_TYPE_LABELS: Record<string, EventTypeLabelConfig> = {
+  MOCK_LOCATION_DETECTED: {
+    label: "Fake GPS Detectado",
+    description:
+      "Se detectó una aplicación de ubicación simulada o falsa en el dispositivo",
+    badgeClass: "bg-red-100 text-red-800 border-red-300",
+  },
+  GPS_DISABLED: {
+    label: "Sensor GPS Apagado",
+    description: "El asesor desactivó la ubicación GPS en su teléfono",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+  },
+  GPS_ENABLED: {
+    label: "GPS Activado",
+    description: "El asesor volvió a activar la ubicación GPS en su teléfono",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  SIGNAL_LOST: {
+    label: "Pérdida de Señal",
+    description:
+      "Interrupción temporal de cobertura móvil o señal satelital GPS",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+  },
+  TIME_ANOMALY_DETECTED: {
+    label: "Anomalía de Reloj",
+    description:
+      "La hora del teléfono presenta una diferencia superior a 60 segundos respecto a la hora oficial",
+    badgeClass: "bg-purple-100 text-purple-800 border-purple-300",
+  },
+  SHIFT_OPENED: {
+    label: "Turno Iniciado",
+    description: "Inicio de jornada laboral registrado correctamente",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  SHIFT_CLOSED: {
+    label: "Turno Finalizado",
+    description: "Cierre de jornada laboral registrado correctamente",
+    badgeClass: "bg-slate-100 text-slate-800 border-slate-300",
+  },
+  JORNADA_INICIADA: {
+    label: "Jornada Iniciada",
+    description: "El asesor inició su jornada laboral en campo",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  JORNADA_FINALIZADA: {
+    label: "Jornada Finalizada",
+    description: "El asesor finalizó su jornada laboral en campo",
+    badgeClass: "bg-slate-100 text-slate-800 border-slate-300",
+  },
+  SERVICE_STARTED: {
+    label: "Monitoreo Activado",
+    description:
+      "El seguimiento de ruta en segundo plano se activó correctamente",
+    badgeClass: "bg-blue-100 text-blue-800 border-blue-300",
+  },
+  SERVICE_STOPPED: {
+    label: "Monitoreo Detenido",
+    description: "El seguimiento de ruta en segundo plano se detuvo",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+  },
+  SYNC_BATCH_REJECTED: {
+    label: "Sincronización Rechazada",
+    description:
+      "Algunos datos enviados no cumplieron con las validaciones de fecha o formato",
+    badgeClass: "bg-red-100 text-red-800 border-red-300",
+  },
+  HMAC_CHAIN_TAMPERED: {
+    label: "Inconsistencia de Registro",
+    description:
+      "Se detectó una alteración o discontinuidad en la secuencia protegida de eventos",
+    badgeClass: "bg-red-100 text-red-800 border-red-300",
+  },
+  SYSTEM_EVENT: {
+    label: "Evento del Sistema",
+    description: "Actividad general registrada por la plataforma",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
+
+/**
+ * Traduce y contextualiza los tipos de evento del sistema a español claro para el usuario final.
+ */
+export function formatEventTypeLabel(eventType: string): EventTypeLabelConfig {
+  const normalized = (eventType || "").trim().toUpperCase();
+  if (normalized in EVENT_TYPE_LABELS) {
+    return EVENT_TYPE_LABELS[normalized];
   }
+  const readable = normalized
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+  return {
+    label: readable || "Evento Operativo",
+    description: "Evento operativo registrado en la bitácora",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  };
+}
+
+export interface HumanMetadataItem {
+  key: string;
+  label: string;
+  value: string;
+}
+
+const IGNORED_METADATA_KEYS = new Set([
+  "jornadaid",
+  "jornada_id",
+  "shiftid",
+  "shift_id",
+  "usuarioid",
+  "usuario_id",
+  "vendedorid",
+  "vendedor_id",
+  "organizacionid",
+  "organizacion_id",
+  "hmac",
+  "hmachash",
+  "hmac_hash",
+  "previoushash",
+  "previous_hash",
+  "hash",
+  "id",
+]);
+
+const METADATA_KEY_LABELS: Record<string, string> = {
+  horainicio: "Hora de inicio",
+  hora_inicio: "Hora de inicio",
+  starttime: "Hora de inicio",
+  start_time: "Hora de inicio",
+  fechainicio: "Fecha de inicio",
+  fecha_inicio: "Fecha de inicio",
+  horafin: "Hora de cierre",
+  hora_fin: "Hora de cierre",
+  endtime: "Hora de cierre",
+  end_time: "Hora de cierre",
+  fechafin: "Fecha de cierre",
+  fecha_fin: "Fecha de cierre",
+  totalpuntos: "Puntos registrados",
+  total_puntos: "Puntos registrados",
+  pointscount: "Puntos registrados",
+  points_count: "Puntos registrados",
+  puntos: "Puntos registrados",
+  distanciakm: "Distancia recorrida",
+  distancia_km: "Distancia recorrida",
+  distanciatotalkm: "Distancia recorrida",
+  distancia_total_km: "Distancia recorrida",
+  motivo: "Motivo",
+  reason: "Motivo",
+  causa: "Motivo",
+  cause: "Motivo",
+  detalle: "Detalle",
+  detail: "Detalle",
+  mensaje: "Detalle",
+  message: "Detalle",
+  observaciones: "Observaciones",
+  observacion: "Observación",
+  ismock: "Ubicación simulada",
+  is_mock: "Ubicación simulada",
+  mockdetected: "Ubicación simulada",
+  mock_detected: "Ubicación simulada",
+  essimulado: "Ubicación simulada",
+  es_simulado: "Ubicación simulada",
+  precision: "Precisión GPS",
+  accuracy: "Precisión GPS",
+  gps_accuracy: "Precisión GPS",
+  gpsaccuracy: "Precisión GPS",
+  bateria: "Nivel de batería",
+  battery: "Nivel de batería",
+  batterylevel: "Nivel de batería",
+  battery_level: "Nivel de batería",
+  nivelbateria: "Nivel de batería",
+  nivel_bateria: "Nivel de batería",
+  clock_skew_seconds: "Desfase de reloj",
+  clockskewseconds: "Desfase de reloj",
+  desfasesegundos: "Desfase de reloj",
+  desfase_segundos: "Desfase de reloj",
+  velocidad: "Velocidad",
+  speed: "Velocidad",
+  velocidad_ms: "Velocidad",
+  proveedor: "Fuente de ubicación",
+  provider: "Fuente de ubicación",
+  fuente: "Fuente de ubicación",
+  source: "Fuente de ubicación",
+  estado: "Estado",
+  status: "Estado",
+  app: "Aplicación",
+  aplicacion: "Aplicación",
+  nombre_aplicacion: "Aplicación",
+  nombreaplicacion: "Aplicación",
+  packagename: "Aplicación",
+  paquete_aplicacion: "Aplicación",
+  version: "Versión",
+  appversion: "Versión de la app",
+  app_version: "Versión de la app",
+  cliente: "Cliente",
+  clientenombre: "Cliente",
+  cliente_nombre: "Cliente",
+  timestamp: "Hora registrada",
+  fecha: "Fecha",
+  registrado_en: "Fecha de registro",
+  registradoen: "Fecha de registro",
+  latitud: "Latitud",
+  lat: "Latitud",
+  latitude: "Latitud",
+  longitud: "Longitud",
+  lng: "Longitud",
+  lon: "Longitud",
+  longitude: "Longitud",
+};
+
+/**
+ * Traduce una clave técnica de metadatos a una etiqueta en español comprensible.
+ */
+export function translateMetadataKey(rawKey: string): string {
+  const normalized = rawKey.trim().toLowerCase();
+  if (normalized in METADATA_KEY_LABELS) {
+    return METADATA_KEY_LABELS[normalized];
+  }
+  const spaced = rawKey
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  if (!spaced) return "Detalle";
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+}
+
+function formatReadableTimeOnly(isoOrTime: string): string | null {
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(isoOrTime.trim())) {
+    return isoOrTime.trim().slice(0, 5);
+  }
+  const parsed = new Date(isoOrTime);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("es-EC", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(parsed);
+}
+
+function formatMetadataValue(
+  rawKey: string,
+  rawVal: unknown,
+  compact = false
+): string | null {
+  if (rawVal === null || rawVal === undefined) return null;
+  const key = rawKey.trim().toLowerCase();
+
+  if (typeof rawVal === "boolean") {
+    return rawVal ? "Sí" : "No";
+  }
+
+  if (typeof rawVal === "number") {
+    if (!Number.isFinite(rawVal)) return null;
+    if (
+      key === "precision" ||
+      key === "accuracy" ||
+      key === "gps_accuracy" ||
+      key === "gpsaccuracy"
+    ) {
+      return `${Math.round(rawVal)} m`;
+    }
+    if (
+      key === "bateria" ||
+      key === "battery" ||
+      key === "batterylevel" ||
+      key === "battery_level" ||
+      key === "nivelbateria" ||
+      key === "nivel_bateria"
+    ) {
+      return `${Math.round(rawVal)}%`;
+    }
+    if (
+      key === "clock_skew_seconds" ||
+      key === "clockskewseconds" ||
+      key === "desfasesegundos" ||
+      key === "desfase_segundos"
+    ) {
+      return `${Math.round(rawVal)} s`;
+    }
+    if (
+      key === "distanciakm" ||
+      key === "distancia_km" ||
+      key === "distanciatotalkm" ||
+      key === "distancia_total_km"
+    ) {
+      return `${rawVal.toFixed(2)} km`;
+    }
+    if (key === "velocidad_ms") {
+      return `${(rawVal * 3.6).toFixed(1)} km/h`;
+    }
+    if (
+      (key.includes("hora") ||
+        key.includes("time") ||
+        key.includes("fecha") ||
+        key === "timestamp" ||
+        key === "registrado_en" ||
+        key === "registradoen") &&
+      rawVal > 1_000_000_000
+    ) {
+      const ms = rawVal < 10_000_000_000 ? rawVal * 1000 : rawVal;
+      const iso = new Date(ms).toISOString();
+      return compact
+        ? formatReadableTimeOnly(iso) || formatAuditTimestamp(iso)
+        : formatAuditTimestamp(iso);
+    }
+    return String(rawVal);
+  }
+
+  if (typeof rawVal === "string") {
+    const trimmed = rawVal.trim();
+    if (!trimmed) return null;
+
+    if (
+      key === "estado" ||
+      key === "status"
+    ) {
+      const upper = trimmed.toUpperCase();
+      if (upper === "OPEN") return "Activa";
+      if (upper === "CLOSED") return "Finalizada";
+      if (upper === "ABORTED") return "Cancelada";
+      if (upper === "ENABLED") return "Activado";
+      if (upper === "DISABLED") return "Desactivado";
+    }
+
+    if (
+      key.includes("hora") ||
+      key.includes("time") ||
+      key.includes("fecha") ||
+      key === "timestamp" ||
+      key === "registrado_en" ||
+      key === "registradoen"
+    ) {
+      if (compact) {
+        const shortTime = formatReadableTimeOnly(trimmed);
+        if (shortTime) return shortTime;
+      }
+      if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+        return formatAuditTimestamp(trimmed);
+      }
+    }
+
+    return trimmed;
+  }
+
+  if (Array.isArray(rawVal)) {
+    if (rawVal.length === 0) return null;
+    const primitives = rawVal
+      .filter(
+        (v) =>
+          typeof v === "string" ||
+          typeof v === "number" ||
+          typeof v === "boolean"
+      )
+      .map((v) => (typeof v === "boolean" ? (v ? "Sí" : "No") : String(v)));
+    if (primitives.length > 0) return primitives.join(", ");
+    return `${rawVal.length} elementos`;
+  }
+
+  return null;
+}
+
+/**
+ * Convierte el objeto de metadatos de un evento en una lista legible de etiquetas y valores en español.
+ */
+export function formatMetadataForHuman(
+  metadatos: Record<string, unknown> | null | undefined,
+  compact = false
+): HumanMetadataItem[] {
+  if (!metadatos || typeof metadatos !== "object") return [];
+
+  const entries = Object.entries(metadatos);
+  const items: HumanMetadataItem[] = [];
+
+  const latEntry = entries.find(([k]) =>
+    ["latitud", "lat", "latitude"].includes(k.trim().toLowerCase())
+  );
+  const lngEntry = entries.find(([k]) =>
+    ["longitud", "lng", "lon", "longitude"].includes(k.trim().toLowerCase())
+  );
+
+  const latNum = latEntry ? Number(latEntry[1]) : Number.NaN;
+  const lngNum = lngEntry ? Number(lngEntry[1]) : Number.NaN;
+  const hasCombinedCoords =
+    Number.isFinite(latNum) && Number.isFinite(lngNum);
+
+  if (hasCombinedCoords) {
+    items.push({
+      key: "ubicacion",
+      label: "Ubicación",
+      value: `${latNum.toFixed(5)}, ${lngNum.toFixed(5)}`,
+    });
+  }
+
+  for (const [rawKey, rawVal] of entries) {
+    const normalized = rawKey.trim().toLowerCase();
+    if (IGNORED_METADATA_KEYS.has(normalized)) continue;
+    if (
+      hasCombinedCoords &&
+      [
+        "latitud",
+        "lat",
+        "latitude",
+        "longitud",
+        "lng",
+        "lon",
+        "longitude",
+      ].includes(normalized)
+    ) {
+      continue;
+    }
+
+    const formattedVal = formatMetadataValue(rawKey, rawVal, compact);
+    if (!formattedVal) continue;
+
+    items.push({
+      key: rawKey,
+      label: translateMetadataKey(rawKey),
+      value: formattedVal,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Genera un resumen breve en lenguaje natural para celdas de tabla.
+ */
+export function formatMetadataSummary(
+  metadatos: Record<string, unknown> | null | undefined
+): string {
+  if (!metadatos || typeof metadatos !== "object") {
+    return "Sin detalles adicionales";
+  }
+
+  const isMockFlag =
+    metadatos.is_mock === true ||
+    metadatos.isMock === true ||
+    metadatos.mockDetected === true ||
+    metadatos.mock_detected === true ||
+    metadatos.es_simulado === true ||
+    metadatos.esSimulado === true;
+
+  if (isMockFlag) {
+    return "Ubicación simulada detectada";
+  }
+
+  const items = formatMetadataForHuman(metadatos, true);
+  if (items.length === 0) {
+    return "Sin detalles adicionales";
+  }
+
+  const parts = items.slice(0, 2).map((item) => {
+    const lowerKey = item.key.trim().toLowerCase();
+    if (
+      lowerKey === "totalpuntos" ||
+      lowerKey === "total_puntos" ||
+      lowerKey === "pointscount" ||
+      lowerKey === "points_count" ||
+      lowerKey === "puntos"
+    ) {
+      return `${item.value} puntos registrados`;
+    }
+    if (
+      lowerKey === "horafin" ||
+      lowerKey === "hora_fin" ||
+      lowerKey === "horainicio" ||
+      lowerKey === "hora_inicio" ||
+      lowerKey === "motivo" ||
+      lowerKey === "reason"
+    ) {
+      return item.value;
+    }
+    return `${item.label}: ${item.value}`;
+  });
+
+  return parts.join(" · ");
 }
 
 /**
