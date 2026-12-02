@@ -51,8 +51,8 @@ RETURNS NUMERIC(8, 2)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_recalcular_distancia$
 DECLARE
     v_total_puntos INTEGER;
     v_distancia_metros DOUBLE PRECISION;
@@ -79,7 +79,7 @@ BEGIN
 
     RETURN ROUND((COALESCE(v_distancia_metros, 0.0) / 1000.0)::numeric, 2)::NUMERIC(8, 2);
 END;
-$$;
+$fn_recalcular_distancia$;
 
 -- -----------------------------------------------------------------------------
 -- 3. TRIGGERS AUTOMÁTICOS PARA MANTENER distancia_total_km ACTUALIZADA
@@ -90,8 +90,8 @@ CREATE OR REPLACE FUNCTION public.trg_fn_jornadas_distancia_al_cerrar()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_trg_jornadas_distancia$
 DECLARE
     v_calculada NUMERIC(8, 2);
 BEGIN
@@ -103,7 +103,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$;
+$fn_trg_jornadas_distancia$;
 
 DROP TRIGGER IF EXISTS trg_jornadas_distancia_al_cerrar ON public.jornadas_laborales;
 CREATE TRIGGER trg_jornadas_distancia_al_cerrar
@@ -117,8 +117,8 @@ CREATE OR REPLACE FUNCTION public.trg_fn_ubicaciones_actualizar_distancia()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_trg_ubicaciones_distancia$
 DECLARE
     v_calculada NUMERIC(8, 2);
 BEGIN
@@ -130,7 +130,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$;
+$fn_trg_ubicaciones_distancia$;
 
 DROP TRIGGER IF EXISTS trg_ubicaciones_actualizar_distancia_jornada ON public.ubicaciones_gps;
 CREATE TRIGGER trg_ubicaciones_actualizar_distancia_jornada

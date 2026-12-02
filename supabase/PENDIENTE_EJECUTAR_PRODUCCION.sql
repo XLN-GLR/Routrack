@@ -17,7 +17,7 @@
 
 -- 1. Función public.jwt_organizacion_id() con fallback resiliente
 CREATE OR REPLACE FUNCTION public.jwt_organizacion_id()
-RETURNS UUID AS $$
+RETURNS UUID AS $fn_jwt_org$
 DECLARE
   v_org_id UUID;
 BEGIN
@@ -42,11 +42,11 @@ BEGIN
 
   RETURN v_org_id;
 END;
-$$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
+$fn_jwt_org$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
 
 -- 2. Función public.jwt_rol() con fallback resiliente
 CREATE OR REPLACE FUNCTION public.jwt_rol()
-RETURNS TEXT AS $$
+RETURNS TEXT AS $fn_jwt_rol$
 DECLARE
   v_rol TEXT;
 BEGIN
@@ -71,7 +71,7 @@ BEGIN
 
   RETURN COALESCE(v_rol, 'VENDEDOR');
 END;
-$$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
+$fn_jwt_rol$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
 
 -- 3. Asegurar que todos los usuarios registrados en auth.users tengan su perfil en public.perfiles
 INSERT INTO public.perfiles (id, organizacion_id, rol, nombre_completo, email, activo)
@@ -108,7 +108,7 @@ WHERE u.id = p.id;
 
 -- 5. Actualizar el trigger handle_new_user para aprovisionar public.perfiles (AFTER INSERT)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS trigger AS $$
+RETURNS trigger AS $fn_handle_new_user$
 DECLARE
     default_org_id UUID;
     user_rol TEXT;
@@ -167,7 +167,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$fn_handle_new_user$ LANGUAGE plpgsql SECURITY DEFINER;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
@@ -221,8 +221,8 @@ RETURNS NUMERIC(8, 2)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_recalcular_distancia$
 DECLARE
     v_total_puntos INTEGER;
     v_distancia_metros DOUBLE PRECISION;
@@ -249,15 +249,15 @@ BEGIN
 
     RETURN ROUND((COALESCE(v_distancia_metros, 0.0) / 1000.0)::numeric, 2)::NUMERIC(8, 2);
 END;
-$$;
+$fn_recalcular_distancia$;
 
 -- 3. Triggers automáticos para mantener distancia_total_km actualizada
 CREATE OR REPLACE FUNCTION public.trg_fn_jornadas_distancia_al_cerrar()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_trg_jornadas_distancia$
 DECLARE
     v_calculada NUMERIC(8, 2);
 BEGIN
@@ -269,7 +269,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$;
+$fn_trg_jornadas_distancia$;
 
 DROP TRIGGER IF EXISTS trg_jornadas_distancia_al_cerrar ON public.jornadas_laborales;
 CREATE TRIGGER trg_jornadas_distancia_al_cerrar
@@ -282,8 +282,8 @@ CREATE OR REPLACE FUNCTION public.trg_fn_ubicaciones_actualizar_distancia()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
-AS $$
+SET search_path = public, extensions, auth
+AS $fn_trg_ubicaciones_distancia$
 DECLARE
     v_calculada NUMERIC(8, 2);
 BEGIN
@@ -295,7 +295,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$;
+$fn_trg_ubicaciones_distancia$;
 
 DROP TRIGGER IF EXISTS trg_ubicaciones_actualizar_distancia_jornada ON public.ubicaciones_gps;
 CREATE TRIGGER trg_ubicaciones_actualizar_distancia_jornada
