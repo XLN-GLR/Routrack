@@ -191,7 +191,6 @@ export default function AuditPage() {
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
 
   // Carga real de registros de auditoría y cruce con perfiles de la organización
   const fetchAuditLogs = useCallback(async () => {
@@ -283,14 +282,6 @@ export default function AuditPage() {
     return verifyChainContinuity(records);
   }, [records]);
 
-  // Ejecución manual de verificación de registros
-  const handleVerifyChainNow = () => {
-    setIsVerifying(true);
-    setTimeout(() => {
-      setIsVerifying(false);
-    }, 600);
-  };
-
   return (
     <div className="space-y-6">
       {/* Cabecera Principal */}
@@ -309,40 +300,21 @@ export default function AuditPage() {
           </p>
         </div>
 
-        {/* Indicador Global de Integridad */}
+        {/* Botón de actualización de bitácora */}
         <div className="flex items-center gap-2">
-          <div
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 border text-xs font-bold transition-colors ${
-              integritySummary.isChainIntact
-                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                : "bg-red-50 text-red-800 border-red-200 animate-pulse"
-            }`}
-          >
-            {integritySummary.isChainIntact ? (
-              <>
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span>Registros verificados e íntegros</span>
-              </>
-            ) : (
-              <>
-                <ShieldAlert className="h-4 w-4 text-red-600" />
-                <span>Inconsistencia Detectada en Registros</span>
-              </>
-            )}
-          </div>
-
           <button
-            onClick={handleVerifyChainNow}
-            disabled={isVerifying}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-2xs"
-            title="Comprobar la integridad del historial de eventos"
+            type="button"
+            onClick={fetchAuditLogs}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 transition-colors shadow-2xs cursor-pointer"
+            title="Actualizar historial de eventos"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 text-slate-500 ${
-                isVerifying ? "animate-spin" : ""
+                isLoading ? "animate-spin" : ""
               }`}
             />
-            <span>Verificar Registros</span>
+            <span>Actualizar</span>
           </button>
         </div>
       </div>

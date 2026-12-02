@@ -59,7 +59,7 @@ export default function LiveMonitoringPage() {
   const [realShiftIds, setRealShiftIds] = useState<Set<string>>(new Set());
   const [realRoutesByShift, setRealRoutesByShift] = useState<Record<string, LatLngTuple[]>>({});
   const [realStartTimeByShift, setRealStartTimeByShift] = useState<Record<string, string>>({});
-  const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [selectedStatus, setSelectedStatus] = useState<SellerOperationalStatus | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -731,7 +731,7 @@ export default function LiveMonitoringPage() {
                   Fuerza en Campo ({filteredSellers.length})
                 </h3>
                 <span className="text-[10px] text-slate-400">
-                  {selectedStatus !== "ALL" ? `Filtro: ${selectedStatus}` : "Todos"}
+                  {selectedStatus !== "ALL" ? `Filtro: ${OPERATIONAL_STATUS_CONFIGS[selectedStatus].label}` : "Todos"}
                 </span>
               </div>
 

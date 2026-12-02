@@ -317,7 +317,6 @@ export function AuditLogTable({
               {filteredRecords.map((rec) => {
                 const severityConfig = formatSeverityBadge(rec.severidad);
                 const typeConfig = formatEventTypeLabel(rec.tipo_evento);
-                const hasAnomaly = rec.chain_link_status === "BROKEN";
                 const summary = formatMetadataSummary(rec.metadatos);
 
                 return (
@@ -355,14 +354,6 @@ export function AuditLogTable({
                         >
                           {typeConfig.label}
                         </span>
-                        {hasAnomaly && (
-                          <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
-                            title="Se detectó una inconsistencia en este registro"
-                          >
-                            Anomalía
-                          </span>
-                        )}
                       </div>
                     </div>
 
@@ -397,7 +388,6 @@ export function AuditLogTable({
                   {filteredRecords.map((rec) => {
                     const severityConfig = formatSeverityBadge(rec.severidad);
                     const typeConfig = formatEventTypeLabel(rec.tipo_evento);
-                    const hasAnomaly = rec.chain_link_status === "BROKEN";
 
                     return (
                       <tr
@@ -433,14 +423,6 @@ export function AuditLogTable({
                             >
                               {typeConfig.label}
                             </span>
-                            {hasAnomaly && (
-                              <span
-                                className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200"
-                                title="Se detectó una inconsistencia en este registro"
-                              >
-                                Anomalía
-                              </span>
-                            )}
                           </div>
                         </td>
 

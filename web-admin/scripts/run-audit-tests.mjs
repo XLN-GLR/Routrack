@@ -106,23 +106,27 @@ assert(
   "Prueba 9: verifyChainContinuity implementa la verificación secuencial de integridad"
 );
 
-// Indicador global en cabecera de la página sin botones forenses ni jerga HMAC
+// Cabecera limpia con botón Actualizar sin indicadores forenses ni jerga HMAC
 assert(
-  pageCode.includes("integritySummary.isChainIntact") &&
-    pageCode.includes("Registros verificados e íntegros") &&
-    pageCode.includes("Inconsistencia Detectada en Registros") &&
+  pageCode.includes("fetchAuditLogs") &&
+    pageCode.includes("Actualizar") &&
+    !pageCode.includes("Registros verificados e íntegros") &&
+    !pageCode.includes("Inconsistencia Detectada en Registros") &&
+    !pageCode.includes("Verificar Registros") &&
     !pageCode.includes("Simular Adulteración Forense") &&
     !pageCode.includes("HMAC-SHA256"),
-  "Prueba 10: page.tsx presenta indicador empresarial de integridad sin jerga criptográfica ni botones de simulación"
+  "Prueba 10: page.tsx presenta cabecera limpia con botón Actualizar sin indicadores forenses ni jerga criptográfica"
 );
 
-// Tabla humanizada sin columna de hashes
+// Tabla humanizada sin columna de hashes ni etiquetas técnicas de anomalía
 assert(
   tableCode.includes("formatMetadataSummary") &&
     tableCode.includes("Buscar por asesor, evento o detalle...") &&
+    !tableCode.includes("Anomalía") &&
+    !tableCode.includes("hasAnomaly") &&
     !tableCode.includes("Hash HMAC-SHA256") &&
     !tableCode.includes("handleCopyHash"),
-  "Prueba 11: AuditLogTable resume metadatos en español claro y oculta columnas técnicas de hashes"
+  "Prueba 11: AuditLogTable resume metadatos en español claro sin etiquetas técnicas ni columnas de hashes"
 );
 
 // Modal de detalle humanizado sin hashes ni JSON crudo
