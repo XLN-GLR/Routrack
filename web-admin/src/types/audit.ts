@@ -682,9 +682,10 @@ export function verifyChainContinuity(records: AuditLogRecord[]): AuditIntegrity
 
   const brokenIdSet = new Set<string | number>();
 
-  for (const group of groupedByUser.values()) {
+  for (const group of Array.from(groupedByUser.values())) {
     group.sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      (a: AuditLogRecord, b: AuditLogRecord) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
 
     for (let i = 0; i < group.length; i++) {
