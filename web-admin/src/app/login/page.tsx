@@ -198,7 +198,7 @@ function LoginForm() {
         <div className="mt-8 border-t border-slate-100 pt-6 text-center">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-3 py-1 text-xs text-slate-500 border border-slate-200">
             <ShieldAlert className="h-3.5 w-3.5 text-slate-400" />
-            <span>Acceso protegido con Supabase Auth & RLS</span>
+            <span>Acceso seguro con control de permisos</span>
           </div>
         </div>
       </div>

@@ -421,7 +421,7 @@ export default function RoutesHistoryPage() {
             Histórico de Trayectorias y Desvíos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Reconstrucción geodésica cronológica de jornada y análisis de desvíos en PostGIS (&gt; 300m).
+            Reconstrucción del recorrido de la jornada y detección de desvíos de ruta (&gt; 300 m).
           </p>
         </div>
 
@@ -505,10 +505,10 @@ export default function RoutesHistoryPage() {
                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
-            title="Alternar entre trazado ajustado a calles reales (OSRM) y vectores directos"
+            title="Alternar entre recorrido por calles y trazado directo"
           >
             <Compass className="h-3.5 w-3.5 text-emerald-600" />
-            <span>{enableRoadMatching ? "Vía Real (OSRM)" : "Vía Directa"}</span>
+            <span>{enableRoadMatching ? "Ruta por Calles" : "Vía Directa"}</span>
           </button>
 
           {/* Toggle de Desvíos */}
@@ -622,7 +622,7 @@ export default function RoutesHistoryPage() {
           <span className="text-xl font-bold font-mono text-slate-900">
             {metrics.pointCount}
           </span>
-          <p className="text-[10px] text-emerald-600 mt-0.5">100% Auditados HMAC</p>
+          <p className="text-[10px] text-emerald-600 mt-0.5">100% Verificados</p>
         </div>
 
         {/* Velocidad Promedio */}

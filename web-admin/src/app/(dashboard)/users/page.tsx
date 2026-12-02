@@ -49,7 +49,7 @@ const createUserFormSchema = z.object({
     .email("Ingrese un correo electrónico válido (ej. asesor@empresa.ec)."),
   password: z
     .string({ message: "La contraseña inicial es obligatoria." })
-    .min(10, "La contraseña debe tener al menos 10 caracteres (estándar NIST).")
+    .min(10, "La contraseña debe tener al menos 10 caracteres por requisitos de seguridad.")
     .max(128, "La contraseña no puede superar los 128 caracteres.")
     .refine(
       (val) => /[A-Za-z]/.test(val) && /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(val),
@@ -213,7 +213,7 @@ function UsersErrorState({
             No fue posible cargar la lista de equipo y vendedores
           </h3>
           <p className="text-xs text-red-700 mt-1">
-            Se produjo un error al consultar los perfiles registrados de tu organización en Supabase.
+            Se produjo un error al consultar los perfiles registrados de tu organización.
           </p>
           <p className="text-[11px] font-mono text-red-600 mt-1 bg-red-100/60 p-2 rounded-md">
             Detalle técnico: {errorMessage}
@@ -329,7 +329,7 @@ export default function UsersPage() {
 
       if (error) {
         setErrorMessage(
-          error.message || "Error al consultar perfiles de la organización en Supabase."
+          error.message || "Error al consultar perfiles de la organización en la base de datos."
         );
         setMembers([]);
         return;
@@ -340,7 +340,7 @@ export default function UsersPage() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Timeout de red al conectar con Supabase."
+          : "Timeout de red al conectar con la base de datos."
       );
       setMembers([]);
     } finally {
@@ -634,7 +634,7 @@ export default function UsersPage() {
             Equipo y Vendedores
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Alta segura de vendedores de campo, supervisores y administradores con aislamiento organizacional y control RBAC.
+            Alta segura de vendedores de campo, supervisores y administradores con aislamiento organizacional y control de permisos por rol.
           </p>
         </div>
 
@@ -953,7 +953,7 @@ export default function UsersPage() {
                 <p className="text-xs text-slate-500 mt-0.5">
                   {editingMember
                     ? "Actualiza nombre, teléfono, rol operativo o estado de acceso."
-                    : "Se creará el usuario en Supabase Auth vinculado automáticamente a tu organización."}
+                    : "Se creará el usuario en el sistema de acceso vinculado automáticamente a tu organización."}
                 </p>
               </div>
               <button

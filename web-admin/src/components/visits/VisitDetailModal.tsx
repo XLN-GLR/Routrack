@@ -1,19 +1,16 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useCallback } from "react";
 import type L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   X,
-  Building2,
   User,
   Clock,
   ShieldCheck,
   AlertTriangle,
   FileText,
   DollarSign,
-  Copy,
-  Check,
   MapPin,
   Calendar,
   Package,
@@ -40,7 +37,6 @@ export default function VisitDetailModal({
 }: VisitDetailModalProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
-  const [copiedHash, setCopiedHash] = useState(false);
 
   // Manejo de Escape
   const handleKeyDown = useCallback(
@@ -189,12 +185,6 @@ export default function VisitDetailModal({
   const isVerified = visit.estado === "VERIFIED";
   const agreements = visit.precios_pactados_compromisos?.agreements || [];
   const totalAgreementsAmount = visit.precios_pactados_compromisos?.total_amount || 0;
-
-  const handleCopyHash = () => {
-    navigator.clipboard.writeText(visit.hmac_hash);
-    setCopiedHash(true);
-    setTimeout(() => setCopiedHash(false), 2000);
-  };
 
   return (
     <div
@@ -413,35 +403,6 @@ export default function VisitDetailModal({
               <p className="text-xs text-slate-600 leading-relaxed">{visit.observaciones}</p>
             </div>
           )}
-
-          {/* Auditoría Forense Criptográfica (HMAC-SHA256) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-900 p-3.5 text-white">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Sello Digital de Seguridad (Inmutable)
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyHash}
-                className="inline-flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300"
-              >
-                {copiedHash ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-400" />
-                    <span className="text-emerald-400">Copiado</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    <span>Copiar Hash</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <div className="font-mono text-xs text-slate-300 break-all select-all bg-slate-950/60 p-2 rounded-lg border border-slate-800">
-              {visit.hmac_hash}
-            </div>
-          </div>
         </div>
 
         {/* Pie de Acciones */}

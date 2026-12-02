@@ -1,20 +1,19 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   MessageSquare,
   Search,
   Filter,
   Calendar,
   User,
-  Copy,
-  Check,
   RotateCcw,
   ShieldCheck,
   AlertCircle,
-  ExternalLink,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   TextInteractionRecord,
@@ -33,6 +32,8 @@ interface TextInteractionsTableProps {
   description?: string;
 }
 
+const PAGE_SIZE = 25;
+
 export function TextInteractionsTable({
   records,
   isLoading = false,
@@ -41,7 +42,7 @@ export function TextInteractionsTable({
   vendedoresList = [],
   showSellerColumn = true,
   title = "Auditoría de Interacciones de Texto Corporativo",
-  description = "Registro inmutable de acuerdos, descuentos y precios acordados vía mensajería durante la jornada laboral.",
+  description = "Registro de acuerdos, descuentos y precios acordados vía mensajería durante la jornada laboral.",
 }: TextInteractionsTableProps) {
   const [filters, setFilters] = useState<TextInteractionFilterState>({
     searchQuery: "",
@@ -51,19 +52,8 @@ export function TextInteractionsTable({
     selectedSellerId: "ALL",
   });
 
-  const [copiedHashId, setCopiedHashId] = useState<string | null>(null);
   const [expandedTextIds, setExpandedTextIds] = useState<Set<string>>(new Set());
-
-  // Copiar hash al portapapeles
-  const handleCopyHash = async (hash: string, id: string) => {
-    try {
-      await navigator.clipboard.writeText(hash);
-      setCopiedHashId(id);
-      setTimeout(() => setCopiedHashId(null), 2000);
-    } catch {
-      // Fallback
-    }
-  };
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const toggleExpandText = (id: string) => {
     setExpandedTextIds((prev) => {
@@ -85,6 +75,7 @@ export function TextInteractionsTable({
       endDate: "",
       selectedSellerId: "ALL",
     });
+    setCurrentPage(1);
   };
 
   // Obtener lista única de paquetes en el dataset
@@ -103,6 +94,21 @@ export function TextInteractionsTable({
     return filterTextInteractions(records, filters);
   }, [records, filters]);
 
+  // Reiniciar a la primera página cuando cambian filtros o registros
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, records]);
+
+  // Cálculo de paginación en cliente
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const endIndex = Math.min(startIndex + PAGE_SIZE, filteredRecords.length);
+
+  const paginatedRecords = useMemo(() => {
+    return filteredRecords.slice(startIndex, endIndex);
+  }, [filteredRecords, startIndex, endIndex]);
+
   // Formateo de fecha y hora local para Quito (UTC-5)
   const formatDateTime = (isoString: string) => {
     try {
@@ -120,11 +126,6 @@ export function TextInteractionsTable({
     } catch {
       return isoString;
     }
-  };
-
-  const truncateHash = (hash: string) => {
-    if (!hash || hash.length <= 16) return hash || "";
-    return `${hash.slice(0, 8)}...${hash.slice(-8)}`;
   };
 
   const renderAppBadge = (packageName: string, appLabel: string | null) => {
@@ -174,7 +175,7 @@ export function TextInteractionsTable({
 
           <div className="flex items-center gap-2 self-end lg:self-auto text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Cadena de Custodia Inmutable (HMAC-SHA256)</span>
+            <span>Registro de Actividad en Aplicaciones</span>
           </div>
         </div>
 
@@ -342,11 +343,10 @@ export function TextInteractionsTable({
                 {showSellerColumn && <th className="px-4 py-3">Asesor Comercial</th>}
                 <th className="px-4 py-3">Aplicación</th>
                 <th className="px-4 py-3">Texto / Acuerdo Comercial</th>
-                <th className="px-4 py-3">Firma Criptográfica</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRecords.map((item) => {
+              {paginatedRecords.map((item) => {
                 const isExpanded = expandedTextIds.has(item.id);
                 const isLongText = item.texto_capturado.length > 120;
                 const displayText =
@@ -381,7 +381,7 @@ export function TextInteractionsTable({
                     {/* Texto Capturado */}
                     <td className="px-4 py-3.5 max-w-md">
                       <div className="text-slate-800 font-normal leading-relaxed break-words">
-                        "{displayText}"
+                        &ldquo;{displayText}&rdquo;
                       </div>
                       {isLongText && (
                         <button
@@ -400,29 +400,6 @@ export function TextInteractionsTable({
                         </button>
                       )}
                     </td>
-
-                    {/* Firma Criptográfica */}
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="font-mono text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200"
-                          title={`Hash completo: ${item.hmac_hash}\nHash previo: ${item.previous_hash}`}
-                        >
-                          {truncateHash(item.hmac_hash)}
-                        </span>
-                        <button
-                          onClick={() => handleCopyHash(item.hmac_hash, item.id)}
-                          className="p-1 text-slate-400 hover:text-slate-600 rounded hover:bg-slate-100 transition-colors"
-                          title="Copiar firma HMAC-SHA256"
-                        >
-                          {copiedHashId === item.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 );
               })}
@@ -431,15 +408,38 @@ export function TextInteractionsTable({
         </div>
       )}
 
-      {/* Pie de tabla con totalizadores */}
+      {/* Pie de tabla con paginación y totalizadores */}
       {!isLoading && !error && filteredRecords.length > 0 && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <span>
-            Total de interacciones auditadas: <b>{filteredRecords.length}</b>
+            Mostrando <b>{startIndex + 1}</b>–<b>{endIndex}</b> de <b>{filteredRecords.length}</b> registros
           </span>
-          <span className="text-[11px] text-slate-400">
-            LOPDP Ecuador: Textos corporativos auditados bajo custodia HMAC-SHA256
-          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safePage <= 1}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Anterior</span>
+            </button>
+
+            <span className="text-[11px] text-slate-600 px-1.5">
+              Página <b>{safePage}</b> de <b>{totalPages}</b>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safePage >= totalPages}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <span>Siguiente</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
     </div>

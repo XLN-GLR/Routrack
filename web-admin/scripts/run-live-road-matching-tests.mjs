@@ -95,7 +95,7 @@ test('6. live/page.tsx integra RoadSnappedPolyline y marcadores cinemáticos con
   assert.ok(livePageContent.includes('showRoadSnappedRoutes'), 'Debe poseer estado reactivo para activar/desactivar trazado vial');
   assert.ok(livePageContent.includes('enableKinematicAnimation={true}'), 'Debe activar animación cinemática en SellerMarker');
   assert.ok(livePageContent.includes('selectedSellerRoutePoints'), 'Debe calcular puntos de ruta para el vendedor activo');
-  assert.ok(livePageContent.includes('Vía Real (OSRM)'), 'Debe incluir botón interactivo de trazado vial');
+  assert.ok(livePageContent.includes('Ruta por Calles'), 'Debe incluir botón interactivo de trazado vial');
 });
 
 // 7. Prueba Matemática de Función de Easing Cúbico (Organic Motion)

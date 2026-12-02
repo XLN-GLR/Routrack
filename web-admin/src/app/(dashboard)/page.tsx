@@ -160,7 +160,7 @@ function DashboardErrorState({
             No fue posible sincronizar el panel de métricas operativas
           </h3>
           <p className="text-xs text-red-700 mt-1">
-            Se produjo un error al conectar con la base de datos de Supabase.
+            Se produjo un error al conectar con la base de datos.
           </p>
           <p className="text-[11px] font-mono text-red-600 mt-1 bg-red-100/60 p-2 rounded-md">
             Detalle técnico: {errorMessage}
@@ -444,7 +444,7 @@ export default function DashboardHomePage() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "No fue posible sincronizar las métricas desde Supabase."
+          : "No fue posible sincronizar las métricas en tiempo real."
       );
     } finally {
       setIsLoading(false);
@@ -640,7 +640,7 @@ export default function DashboardHomePage() {
             </div>
             <h3 className="font-semibold text-slate-900">Reportes de Jornada</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Consolidación de métricas de desempeño y exportación de reportes a formato CSV estructurado UTF-8 BOM.
+              Consolidación de métricas de desempeño y exportación de reportes en formato compatible con Excel (.csv).
             </p>
           </Link>
         </div>

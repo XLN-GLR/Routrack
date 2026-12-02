@@ -224,7 +224,7 @@ export default function MapView({
       <div className="absolute bottom-2 left-2 z-[400] pointer-events-none">
         <div className="flex items-center gap-1.5 rounded-md bg-white/90 backdrop-blur-xs px-2 py-1 text-[10px] font-medium text-slate-600 border border-slate-200 shadow-xs">
           <Layers className="h-3 w-3 text-blue-600" />
-          <span>OpenStreetMap (WGS 84)</span>
+          <span>OpenStreetMap</span>
         </div>
       </div>
 

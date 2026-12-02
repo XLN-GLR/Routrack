@@ -418,10 +418,10 @@ export default function LiveMonitoringPage() {
                 ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
-            title="Alternar trazado vial realista ajustado a calles (OSRM $0 USD)"
+            title="Alternar recorrido ajustado a calles"
           >
             <Route className="h-3.5 w-3.5" />
-            <span>{showRoadSnappedRoutes ? "Vía Real (OSRM)" : "Vía Directa"}</span>
+            <span>{showRoadSnappedRoutes ? "Ruta por Calles" : "Vía Directa"}</span>
           </button>
 
           <button
@@ -844,7 +844,7 @@ export default function LiveMonitoringPage() {
 
             {/* Pie del Panel Lateral */}
             <div className="p-2.5 border-t border-slate-200 bg-slate-50 text-[10px] text-slate-500 flex items-center justify-between">
-              <span>Rastreo activo PostGIS</span>
+              <span>Rastreo activo en tiempo real</span>
               <span className="font-semibold text-blue-600">ROUTRACK v1.0</span>
             </div>
         </aside>

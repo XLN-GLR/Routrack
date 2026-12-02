@@ -683,8 +683,8 @@ export default function ClientsPage() {
           <span>
             Mostrando <strong>{filteredClients.length}</strong> de <strong>{clients.length}</strong> clientes registrados
           </span>
-          <span className="text-[11px] text-slate-400 font-mono">
-            PostGIS SRID 4326 &bull; Geocercas circulares
+          <span className="text-[11px] text-slate-400">
+            Ubicación satelital &bull; Radio de cobertura
           </span>
         </div>
       </div>

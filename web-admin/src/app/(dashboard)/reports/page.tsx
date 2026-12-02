@@ -252,7 +252,7 @@ function ReportsErrorState({
             No fue posible generar los reportes de jornada
           </h3>
           <p className="text-xs text-red-700 mt-1">
-            Se produjo un error al consultar las actividades comerciales en Supabase.
+            Error al consultar la base de datos de actividades comerciales.
           </p>
           <p className="text-[11px] font-mono text-red-600 mt-1 bg-red-100/60 p-2 rounded-md">
             Detalle técnico: {errorMessage}
@@ -351,7 +351,7 @@ export default function ReportsPage() {
 
       if (textsRes.error) {
         setTextErrorMessage(
-          textsRes.error.message || "Error al consultar interacciones de texto en Supabase."
+          textsRes.error.message || "Error al consultar la base de datos."
         );
         setTextInteractions([]);
         return;
@@ -415,7 +415,7 @@ export default function ReportsPage() {
 
       if (jornadasRes.error) {
         setErrorMessage(
-          jornadasRes.error.message || "Error al consultar jornadas laborales en Supabase."
+          jornadasRes.error.message || "Error al consultar la base de datos."
         );
         setRows([]);
         return;
@@ -497,7 +497,7 @@ export default function ReportsPage() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Timeout de red al conectar con Supabase"
+          : "Error al consultar la base de datos."
       );
       setRows([]);
     } finally {
@@ -583,7 +583,7 @@ export default function ReportsPage() {
     const success = downloadCsvFile(csvContent, fileName);
 
     if (success) {
-      setExportNotice(`Descargado con éxito: ${fileName} (UTF-8 con BOM)`);
+      setExportNotice(`Descargado con éxito: ${fileName}`);
       setTimeout(() => setExportNotice(null), 4000);
     }
     setIsExporting(false);
@@ -608,7 +608,7 @@ export default function ReportsPage() {
             Reportes de Jornada y Desempeño
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Totalización de horas efectivas, kilometraje acumulado, cobertura de visitas y exportación CSV con UTF-8 BOM.
+            Totalización de horas efectivas, kilometraje acumulado, cobertura de visitas y exportación compatible con Excel (.csv).
           </p>
         </div>
 
@@ -617,7 +617,7 @@ export default function ReportsPage() {
           onClick={handleExportCsv}
           disabled={filteredRows.length === 0 || isExporting}
           className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          title="Descargar reporte en formato CSV compatible con Microsoft Excel (UTF-8 con BOM)"
+          title="Exportación compatible con Excel (.csv)"
         >
           <Download className="h-4 w-4" />
           <span>Exportar CSV (Excel)</span>
@@ -679,7 +679,7 @@ export default function ReportsPage() {
           onRetry={loadTextInteractions}
           vendedoresList={textSellersCatalog}
           title="Auditoría Consolidada de Textos y Acuerdos Comerciales"
-          description="Histórico centralizado de interacciones capturadas en terminales móviles durante jornadas laborales con respaldo criptográfico HMAC-SHA256."
+          description="Histórico centralizado de interacciones capturadas en terminales móviles durante jornadas laborales."
         />
       ) : (
         <>
@@ -847,7 +847,7 @@ export default function ReportsPage() {
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-slate-500">
                     <Info className="h-4 w-4 text-blue-500" />
-                    <span>Compatible con Microsoft Excel (UTF-8 BOM)</span>
+                    <span>Exportación compatible con Excel (.csv)</span>
                   </div>
                 </div>
 

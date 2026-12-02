@@ -206,16 +206,16 @@ export function Sidebar({
           {!isCollapsed ? (
             <div className="rounded-xl bg-slate-950/50 p-3 border border-slate-800/80">
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span>Infraestructura</span>
-                <span className="font-semibold text-emerald-400">0 USD / mes</span>
+                <span>ROUTRACK</span>
+                <span className="font-semibold text-emerald-400">Plataforma Activa</span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-500">
-                <span>Infraestructura Cloud</span>
+                <span>Gestión de Campo</span>
                 <span>v1.0.0</span>
               </div>
             </div>
           ) : (
-            <div className="flex justify-center py-2" title="ROUTRACK v1.0.0 (Costo $0 USD)">
+            <div className="flex justify-center py-2" title="ROUTRACK v1.0.0">
               <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             </div>
           )}

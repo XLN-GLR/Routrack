@@ -232,7 +232,7 @@ function VisitsErrorState({
               <span>Reintentar Conexión</span>
             </button>
             <span className="text-[11px] text-red-600 font-mono">
-              Código de error: ERR_POSTGIS_SYNC_TIMEOUT
+              Código de error: ERR_SYNC_TIMEOUT
             </span>
           </div>
         </div>
@@ -336,7 +336,7 @@ export default function VisitsPage() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Fallo de conexión de red con el cluster de Supabase PostgreSQL."
+          : "Fallo de conexión de red con la base de datos."
       );
     } finally {
       setIsLoading(false);
@@ -462,7 +462,7 @@ export default function VisitsPage() {
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-2xl font-bold text-red-600">{kpis.fuera_de_rango}</span>
-                <span className="text-[11px] text-red-700 font-medium">alertas PostGIS</span>
+                <span className="text-[11px] text-red-700 font-medium">alertas de desvío</span>
               </div>
             </div>
 
