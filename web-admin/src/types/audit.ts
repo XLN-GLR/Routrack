@@ -174,6 +174,61 @@ export const EVENT_TYPE_LABELS: Record<string, EventTypeLabelConfig> = {
     description: "El seguimiento de ruta en segundo plano se detuvo",
     badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
   },
+  GPS_AVAILABLE: {
+    label: "GPS Disponible",
+    description: "La señal GPS volvió a estar disponible en el dispositivo",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  GPS_UNAVAILABLE: {
+    label: "GPS No Disponible",
+    description: "El dispositivo perdió temporalmente la señal satelital GPS",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+  },
+  LOCATION_RESTORED: {
+    label: "Ubicación Restablecida",
+    description: "El servicio de localización volvió a operar con normalidad",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  VISIT_CHECK_IN: {
+    label: "Inicio de Visita",
+    description: "El asesor registró su llegada en el punto del cliente",
+    badgeClass: "bg-blue-100 text-blue-800 border-blue-300",
+  },
+  VISIT_CHECK_OUT: {
+    label: "Cierre de Visita",
+    description: "El asesor finalizó la visita comercial con el cliente",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  VISIT_CANCELLED: {
+    label: "Visita Descartada",
+    description: "El asesor descartó la visita en curso antes de finalizarla",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  PERMISSION_GRANTED: {
+    label: "Permiso Concedido",
+    description: "Se habilitó un permiso requerido en el dispositivo",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  PERMISSION_DENIED: {
+    label: "Permiso Denegado",
+    description: "Falta habilitar un permiso requerido en el teléfono del asesor",
+    badgeClass: "bg-red-100 text-red-800 border-red-300",
+  },
+  BATTERY_LOW: {
+    label: "Batería Baja",
+    description: "El dispositivo reportó un nivel crítico de batería",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+  },
+  SYNC_COMPLETED: {
+    label: "Sincronización Exitosa",
+    description: "Los registros pendientes se enviaron correctamente",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  SYNC_FAILED: {
+    label: "Error de Sincronización",
+    description: "No fue posible completar el envío de datos al servidor",
+    badgeClass: "bg-red-100 text-red-800 border-red-300",
+  },
   SYNC_BATCH_REJECTED: {
     label: "Sincronización Rechazada",
     description:
@@ -340,6 +395,75 @@ export function translateMetadataKey(rawKey: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 }
 
+const METADATA_VALUE_TRANSLATIONS: Record<string, string> = {
+  "gps available": "GPS disponible",
+  gps_available: "GPS disponible",
+  "gps unavailable": "GPS no disponible",
+  gps_unavailable: "GPS no disponible",
+  "gps disabled": "GPS apagado",
+  gps_disabled: "GPS apagado",
+  "gps enabled": "GPS activado",
+  gps_enabled: "GPS activado",
+  "location available": "Ubicación disponible",
+  location_available: "Ubicación disponible",
+  "location unavailable": "Ubicación no disponible",
+  location_unavailable: "Ubicación no disponible",
+  "signal lost": "Pérdida de señal",
+  signal_lost: "Pérdida de señal",
+  "network unavailable": "Sin conexión a internet",
+  network_unavailable: "Sin conexión a internet",
+  verified: "Verificada",
+  out_of_range: "Fuera de rango",
+  "out of range": "Fuera de rango",
+  cancelled: "Cancelada",
+  canceled: "Cancelada",
+  pending: "Pendiente",
+  synced: "Sincronizado",
+  open: "Activa",
+  closed: "Finalizada",
+  aborted: "Cancelada",
+  enabled: "Activado",
+  disabled: "Desactivado",
+  active: "Activo",
+  inactive: "Inactivo",
+  granted: "Concedido",
+  denied: "Denegado",
+  walking: "Caminando",
+  on_foot: "A pie",
+  in_vehicle: "En vehículo",
+  driving: "En vehículo",
+  still: "Detenido",
+  stationary: "Detenido",
+  tilting: "En movimiento",
+  unknown: "Desconocido",
+  ok: "Correcto",
+  success: "Correcto",
+  error: "Error",
+  failed: "Fallido",
+  true: "Sí",
+  false: "No",
+  mock_location: "Ubicación simulada",
+  "mock location": "Ubicación simulada",
+  foreground: "Primer plano",
+  background: "Segundo plano",
+  fused: "GPS combinado",
+  gps: "GPS satelital",
+  network: "Red móvil / Wi-Fi",
+};
+
+function translateMetadataTextValue(rawText: string): string {
+  const trimmed = rawText.trim();
+  const normalizedSpace = trimmed.toLowerCase().replace(/\s+/g, " ");
+  if (normalizedSpace in METADATA_VALUE_TRANSLATIONS) {
+    return METADATA_VALUE_TRANSLATIONS[normalizedSpace];
+  }
+  const normalizedSnake = normalizedSpace.replace(/\s+/g, "_");
+  if (normalizedSnake in METADATA_VALUE_TRANSLATIONS) {
+    return METADATA_VALUE_TRANSLATIONS[normalizedSnake];
+  }
+  return trimmed;
+}
+
 function formatReadableTimeOnly(isoOrTime: string): string | null {
   if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(isoOrTime.trim())) {
     return isoOrTime.trim().slice(0, 5);
@@ -430,12 +554,7 @@ function formatMetadataValue(
       key === "estado" ||
       key === "status"
     ) {
-      const upper = trimmed.toUpperCase();
-      if (upper === "OPEN") return "Activa";
-      if (upper === "CLOSED") return "Finalizada";
-      if (upper === "ABORTED") return "Cancelada";
-      if (upper === "ENABLED") return "Activado";
-      if (upper === "DISABLED") return "Desactivado";
+      return translateMetadataTextValue(trimmed);
     }
 
     if (
@@ -455,7 +574,7 @@ function formatMetadataValue(
       }
     }
 
-    return trimmed;
+    return translateMetadataTextValue(trimmed);
   }
 
   if (Array.isArray(rawVal)) {

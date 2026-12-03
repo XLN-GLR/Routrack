@@ -515,11 +515,39 @@ class VisitViewModel(
     }
 
     /**
-     * Cancela la visita en progreso descartando los cambios locales si el usuario lo requiere.
+     * Cancela la visita en progreso eliminando el check-in local (y en la nube si ya se sincronizó)
+     * para liberar al cliente en la lista.
      */
     fun cancelActiveVisit() {
+        val activeVisit = _uiState.value as? VisitUiState.ActiveVisit
         stopElapsedTimer()
-        refreshVisitedStatus(forceClientList = true)
+
+        if (activeVisit == null) {
+            refreshVisitedStatus(forceClientList = true)
+            return
+        }
+
+        _uiState.value = VisitUiState.ClientList(clients = loadedClients, isLoadingClients = true)
+
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                visitRepository.discardVisit(activeVisit.visitId)
+                if (remoteClientsLoader == null) {
+                    try {
+                        SupabaseClientProvider.client.postgrest["actividades_comerciales"]
+                            .delete {
+                                filter {
+                                    eq("id", activeVisit.visitId)
+                                }
+                            }
+                    } catch (_: Throwable) {
+                        // Si no hay conexión o aún no se sincronizaba, basta con eliminarla localmente.
+                    }
+                }
+            } finally {
+                refreshVisitedStatus(forceClientList = true)
+            }
+        }
     }
 
     fun dismissCompleted() {

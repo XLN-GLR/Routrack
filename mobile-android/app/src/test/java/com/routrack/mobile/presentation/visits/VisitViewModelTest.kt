@@ -295,6 +295,30 @@ class VisitViewModelTest {
         assertTrue("performCheckOut debe disparar el callback de sincronización inmediata", syncTriggered)
         emptyVm.stopElapsedTimer()
     }
+
+    @Test
+    fun `testCancelActiveVisitDiscardsCheckInAndFreesClient`() = runTest(testDispatcher) {
+        val vm = createViewModel(
+            initialClients = listOf(testClient),
+            remoteClientsLoader = { listOf(testClient) }
+        )
+        testDispatcher.scheduler.runCurrent()
+
+        // 1. Iniciar check-in (guarda visita en repositorio)
+        vm.performCheckIn(testClient)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(1, fakeVisitRepository.savedVisits.size)
+        assertTrue(vm.uiState.value is VisitUiState.ActiveVisit)
+
+        // 2. Descartar visita sin completar check-out
+        vm.cancelActiveVisit()
+        testDispatcher.scheduler.runCurrent()
+
+        // 3. La visita debe haberse eliminado y el cliente debe volver a estar disponible
+        assertTrue("Al descartar la visita debe eliminarse del repositorio local", fakeVisitRepository.savedVisits.isEmpty())
+        val listState = vm.uiState.value as VisitUiState.ClientList
+        assertFalse("El cliente no debe quedar marcado como visitado", listState.clients.first().visitadoHoy)
+    }
 }
 
 // =============================================================================
@@ -388,6 +412,11 @@ class FakeVisitRepository : VisitRepository {
     override suspend fun markVisitsAsSynced(ids: List<String>): Result<Unit> {
         val idSet = ids.toSet()
         savedVisits.replaceAll { if (it.id in idSet) it.copy(sincronizado = true) else it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun discardVisit(visitId: String): Result<Unit> {
+        savedVisits.removeAll { it.id == visitId }
         return Result.success(Unit)
     }
 }

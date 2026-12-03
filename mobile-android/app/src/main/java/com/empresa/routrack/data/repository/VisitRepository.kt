@@ -56,5 +56,10 @@ interface VisitRepository {
      * Marca un lote de visitas como sincronizadas tras confirmación del backend.
      */
     suspend fun markVisitsAsSynced(ids: List<String>): Result<Unit>
+
+    /**
+     * Descarta y elimina una visita en progreso que no completó check-out.
+     */
+    suspend fun discardVisit(visitId: String): Result<Unit> = Result.success(Unit)
 }
 

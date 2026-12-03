@@ -135,6 +135,7 @@ class SyncRepositoryImplTest {
             items.replaceAll { if (it.id in ids) it.copy(sincronizado = true) else it }
         }
         override suspend fun countPorJornada(jornadaId: String): Int = items.count { it.jornadaId == jornadaId }
+        override suspend fun deleteById(id: String) { items.removeAll { it.id == id } }
     }
 
     private class InMemoryAuditoriaDao : BitacoraAuditoriaDao {

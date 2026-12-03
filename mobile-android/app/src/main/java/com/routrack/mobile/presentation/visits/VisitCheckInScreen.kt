@@ -1147,8 +1147,14 @@ private fun CompletedVisitContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(text = "Estado de geocerca:", color = Color(0xFF64748B), fontSize = 13.sp)
+                    val geofenceLabel = when (state.geofenceStatus.uppercase(Locale.ROOT)) {
+                        "VERIFIED" -> "Verificada (En geocerca)"
+                        "OUT_OF_RANGE" -> "Fuera de rango"
+                        "CANCELLED" -> "Cancelada"
+                        else -> state.geofenceStatus
+                    }
                     Text(
-                        text = state.geofenceStatus,
+                        text = geofenceLabel,
                         fontWeight = FontWeight.Bold,
                         color = if (state.geofenceStatus == "VERIFIED") Color(0xFF059669) else Color(0xFFDC2626),
                         fontSize = 13.sp

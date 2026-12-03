@@ -186,5 +186,14 @@ class VisitRepositoryImpl(
             Result.failure(e)
         }
     }
+
+    override suspend fun discardVisit(visitId: String): Result<Unit> = withContext(ioDispatcher) {
+        try {
+            visitaDao.deleteById(visitId)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }
 

@@ -47,5 +47,8 @@ interface VisitaDao {
 
     @Query("SELECT COUNT(*) FROM visitas_comerciales WHERE jornadaId = :jornadaId")
     suspend fun countPorJornada(jornadaId: String): Int
+
+    @Query("DELETE FROM visitas_comerciales WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
